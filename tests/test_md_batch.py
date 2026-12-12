@@ -50,7 +50,10 @@ class NtOs:
 class FileFixture(unittest.TestCase):
     def setUp(self):
         # Same volume as the repo: os.replace() cannot cross drives.
-        self.scope = tempfile.TemporaryDirectory(dir=ROOT)
+        # One ignored folder keeps a crashed run from littering the root.
+        scratch = ROOT / ".tmp"
+        scratch.mkdir(exist_ok=True)
+        self.scope = tempfile.TemporaryDirectory(dir=scratch)
         self.folder = Path(self.scope.name)
         self.recycled = []
         self.patcher = patch.object(batch, "to_recycle_bin", self.recycle)

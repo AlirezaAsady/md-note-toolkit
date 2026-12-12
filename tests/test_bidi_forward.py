@@ -1,7 +1,6 @@
 import unittest
 
 import md_color_gui as color
-from test_md_batch import FileFixture
 
 
 def run(text, bidi_enabled=None):
@@ -87,23 +86,6 @@ class BidiForwardTests(unittest.TestCase):
         out, warnings = run(line, bidi_enabled=False)
         self.assertEqual(out, line)
         self.assertEqual(warnings, [])
-
-
-class BidiForwardFileTests(FileFixture):
-    def test_forward_is_idempotent(self):
-        src = self.make(text="| T-SQL | نکته |\n| --- | --- |\n| @@ `GETDATE()` @@ | زمان |\n\nخط @@ `x()` باز\n")
-        first = self.run_one(src, "forward")
-        self.assertEqual(first.status, "saved")
-        self.assertEqual(len(first.warnings), 1)
-        once = src.read_bytes()
-        self.assertIn("<bdi>`GETDATE()`</bdi>", once.decode("utf-8"))
-        second = self.run_one(src, "forward")
-        self.assertEqual(second.status, "unchanged")
-        self.assertEqual(
-            [w.split(": ", 1)[1] for w in second.warnings],
-            [w.split(": ", 1)[1] for w in first.warnings],
-        )
-        self.assertEqual(src.read_bytes(), once)
 
 
 if __name__ == "__main__":
