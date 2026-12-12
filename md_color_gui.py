@@ -29,6 +29,18 @@ FOOT_OPEN = "¹²³⁴⁵⁶⁷⁸⁹⁰"
 # reported. False -> @@ is left alone everywhere.
 BIDI_ENABLED = True
 
+# Space symbol: the visible character ␣ (U+2423) is replaced with an HTML
+# non-breaking space. It marks a space glued to Persian text (the BDI
+# ownership rule) and is also used in technical notes to show long runs of
+# spaces, because a plain space collapses when HTML renders but &nbsp; stays.
+# Escape hatch: write the numeric entity &#x2423; to keep the raw symbol.
+# That is plain text and is never touched here (no color, no conversion).
+# Inline code, fenced code and headings are already skipped by process(), so
+# ␣ inside them stays literal. False -> the symbol is left alone everywhere.
+SPACE_SYMBOL_ENABLED = True
+SPACE_SYMBOL = "\u2423"  # ␣
+SPACE_SYMBOL_HTML = "&nbsp;"
+
 # Output file suffix used when "Replace original" is OFF: notes.md -> notes.out.md
 OUT_SUFFIX = ".out.md"
 
@@ -61,6 +73,20 @@ DETAILS_CLOSE = "!^"
 # md_reverse_gui.py too: reverse only turns a summary back into a bare "^!"
 # when the two strings are equal.
 DEFAULT_SUMMARY = "نمایش جواب"
+
+# Split on HTML tags, keeping them, so the space symbol is never rewritten
+# inside an attribute (e.g. <img alt="␣">) while prose inside an existing
+# span/bdi still gets converted.
+TAG_SPLIT_RE = re.compile(r"(<[^>]+>)")
+
+
+def space_out(text):
+    # ␣ -> &nbsp; only in the text between tags, never inside a tag itself
+    parts = TAG_SPLIT_RE.split(text)
+    for i in range(0, len(parts), 2):  # even indexes are the text parts
+        if SPACE_SYMBOL in parts[i]:
+            parts[i] = parts[i].replace(SPACE_SYMBOL, SPACE_SYMBOL_HTML)
+    return "".join(parts)
 
 
 def bidi(text, notes):
@@ -102,11 +128,12 @@ def bidi(text, notes):
     return "".join(out)
 
 
-def convert(line, foot_enabled=None, bidi_enabled=None, notes=None):
+def convert(line, foot_enabled=None, bidi_enabled=None, notes=None, space_enabled=None):
     # Returns the converted line, or None if a marker count is odd.
     # Problems with @@ pairs go to notes and the line comes back unchanged.
     foot_enabled = FOOT_ENABLED if foot_enabled is None else foot_enabled
     bidi_enabled = BIDI_ENABLED if bidi_enabled is None else bidi_enabled
+    space_enabled = SPACE_SYMBOL_ENABLED if space_enabled is None else space_enabled
     notes = [] if notes is None else notes
     spans = []
 
@@ -132,6 +159,10 @@ def convert(line, foot_enabled=None, bidi_enabled=None, notes=None):
         text = FOOT_INLINE_RE.sub(paint, text)
     if text.count("^^") % 2 or text.count("!!") % 2:
         return None
+    # Before the color spans are built, so a symbol inside ^^...^^ or !!...!!
+    # ends up inside the span like the rest of the marked text.
+    if space_enabled:
+        text = space_out(text)
     text = RED_RE.sub(r'<span class="r">\1</span>', text)
     text = HY_RE.sub(r'<span class="hy">\1</span>', text)
     if bidi_enabled:
@@ -141,7 +172,7 @@ def convert(line, foot_enabled=None, bidi_enabled=None, notes=None):
     return HOLD_RE.sub(lambda m: spans[int(m.group(1))], text)
 
 
-def process(lines, foot_enabled=None, bidi_enabled=None):
+def process(lines, foot_enabled=None, bidi_enabled=None, space_enabled=None):
     # lines in -> (lines out, warnings)
     out, warnings, fence = [], [], None
     depth = 0  # number of open ^! blocks
@@ -169,7 +200,8 @@ def process(lines, foot_enabled=None, bidi_enabled=None):
             title = m_open.group(1) or DEFAULT_SUMMARY
             notes = []
             title = (
-                convert(title, foot_enabled, bidi_enabled, notes) or title
+                convert(title, foot_enabled, bidi_enabled, notes, space_enabled)
+                or title
             )  # allow markers in the title
             warnings += [f"Line {n}: {note}" for note in notes]
             enabled = FOOT_ENABLED if foot_enabled is None else foot_enabled
@@ -194,7 +226,7 @@ def process(lines, foot_enabled=None, bidi_enabled=None):
             out.append(line)
             continue
         notes = []
-        result = convert(line, foot_enabled, bidi_enabled, notes)
+        result = convert(line, foot_enabled, bidi_enabled, notes, space_enabled)
         warnings += [f"Line {n}: {note}" for note in notes]
         if result is None:
             warnings.append(f"Line {n}: odd number of ^^ or !! markers, left unchanged")
@@ -282,6 +314,10 @@ class App:
         self.bidi_var = tk.BooleanVar(value=BIDI_ENABLED)
         ttk.Checkbutton(
             opts, text="Direction marker (@@ x @@)", variable=self.bidi_var
+        ).pack(anchor="w", padx=6, pady=4)
+        self.space_var = tk.BooleanVar(value=SPACE_SYMBOL_ENABLED)
+        ttk.Checkbutton(
+            opts, text="Space symbol (␣ -> &nbsp;)", variable=self.space_var
         ).pack(anchor="w", padx=6, pady=4)
         self.replace_var = tk.BooleanVar(value=REPLACE_ORIGINAL)
         ttk.Checkbutton(
@@ -417,7 +453,10 @@ class App:
     def do_convert(self):
         text = self.left.get("1.0", "end-1c")
         result, warnings = process(
-            text.splitlines(keepends=True), self.foot_var.get(), self.bidi_var.get()
+            text.splitlines(keepends=True),
+            self.foot_var.get(),
+            self.bidi_var.get(),
+            self.space_var.get(),
         )
         self.set_text(self.right, "".join(result))
         for w in warnings:
