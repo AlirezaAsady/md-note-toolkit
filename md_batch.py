@@ -17,6 +17,7 @@ from md_recycle import to_recycle_bin
 
 DEFAULT_MODE = "forward"
 NEW_FILE = False
+AUTO_BDI = getattr(md_rtl_advance_gui, "AUTO_BDI", True)
 MODES = ("reverse", "color", "rtl", "forward")
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ def output_path(src, mode):
     }[mode](src)
 
 
-def reverse_text(raw, warnings):
+def reverse_text(raw, warnings, reverse_bdi=AUTO_BDI):
     lines = raw.replace("\r\n", "\n").split("\n")
     protected, held, block, fence = [], {}, [], None
     for line in lines:
@@ -81,7 +82,8 @@ def reverse_text(raw, warnings):
             continue
         block.append(line)
         if (
-            match and match.group(1)[0] == fence[0]
+            match
+            and match.group(1)[0] == fence[0]
             and len(match.group(1)) >= len(fence)
             and line.strip() == match.group(1)
         ):
@@ -101,8 +103,11 @@ def reverse_text(raw, warnings):
     result, stage_warnings = md_reverse_gui.process(
         normalize_for_reverse(protected),
         md_reverse_gui.parse_rules(md_reverse_gui.RULES),
-        md_reverse_gui.REVERSE_COLOR, md_reverse_gui.REMOVE_RTL,
-        levels, md_reverse_gui.REMOVE_LINK,
+        md_reverse_gui.REVERSE_COLOR,
+        md_reverse_gui.REMOVE_RTL,
+        levels,
+        reverse_bdi,
+        md_reverse_gui.REMOVE_LINK,
     )
     warnings.extend(stage_warnings)
     text = "\n".join(result)
@@ -111,11 +116,11 @@ def reverse_text(raw, warnings):
     return text
 
 
-def convert_file(src, raw, mode, warnings):
+def convert_file(src, raw, mode, warnings, auto_bdi=AUTO_BDI):
     if mode == "reverse":
-        return reverse_text(raw, warnings)
+        return reverse_text(raw, warnings, reverse_bdi=auto_bdi)
     if mode == "rtl":
-        text, stage_warnings = md_rtl_advance_gui.process_file(src)
+        text, stage_warnings = md_rtl_advance_gui.process_file(src, auto_bdi=auto_bdi)
         warnings.extend(stage_warnings)
         return raw if text is None else text
 
@@ -129,12 +134,17 @@ def convert_file(src, raw, mode, warnings):
     tmp = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="", dir=src.parent,
-            prefix=f".{src.name}.", suffix=".colored.tmp", delete=False,
+            mode="w",
+            encoding="utf-8",
+            newline="",
+            dir=src.parent,
+            prefix=f".{src.name}.",
+            suffix=".colored.tmp",
+            delete=False,
         ) as handle:
             tmp = Path(handle.name)
             handle.write(colored)
-        text, rtl_warnings = md_rtl_advance_gui.process_file(tmp)
+        text, rtl_warnings = md_rtl_advance_gui.process_file(tmp, auto_bdi=auto_bdi)
         warnings.extend(rtl_warnings)
         return colored if text is None else text
     finally:
@@ -184,8 +194,13 @@ def save_result(src, dst, text, new_file):
     tmp = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="", dir=src.parent,
-            prefix=f".{src.name}.", suffix=".tmp", delete=False,
+            mode="w",
+            encoding="utf-8",
+            newline="",
+            dir=src.parent,
+            prefix=f".{src.name}.",
+            suffix=".tmp",
+            delete=False,
         ) as handle:
             tmp = Path(handle.name)
             handle.write(text)
@@ -207,7 +222,7 @@ def save_result(src, dst, text, new_file):
     return None
 
 
-def run_batch(paths, mode=DEFAULT_MODE, new_file=NEW_FILE, log=None):
+def run_batch(paths, mode=DEFAULT_MODE, new_file=NEW_FILE, log=None, auto_bdi=AUTO_BDI):
     if mode not in MODES:
         raise ValueError(f"Mode must be one of: {', '.join(MODES)}")
     if new_file and mode == "forward":
@@ -243,7 +258,7 @@ def run_batch(paths, mode=DEFAULT_MODE, new_file=NEW_FILE, log=None):
                 raise ValueError(f"Output is an input file: {dst}")
             raw = src.read_bytes().decode("utf-8")
             eol = "\r\n" if "\r\n" in raw else "\n"
-            text = convert_file(src, raw, mode, result.warnings)
+            text = convert_file(src, raw, mode, result.warnings, auto_bdi=auto_bdi)
             text = text.replace("\r\n", "\n").replace("\n", eol)
             if not new_file and text == raw:
                 result.status = "unchanged"
@@ -266,7 +281,9 @@ def run_batch(paths, mode=DEFAULT_MODE, new_file=NEW_FILE, log=None):
     unchanged = sum(item.status == "unchanged" for item in report)
     failed = sum(item.status == "error" for item in report)
     warned = sum(bool(item.warnings) for item in report)
-    emit(f"Summary: saved={saved}, unchanged={unchanged}, failed={failed}, warned={warned}")
+    emit(
+        f"Summary: saved={saved}, unchanged={unchanged}, failed={failed}, warned={warned}"
+    )
     return report
 
 
@@ -275,15 +292,27 @@ def main(argv=None):
     parser.add_argument("mode", choices=MODES)
     parser.add_argument("paths", nargs="+", help="UTF-8 file paths, quoted if needed")
     parser.add_argument(
-        "--new", action="store_true", default=NEW_FILE,
+        "--new",
+        action="store_true",
+        default=NEW_FILE,
         help="Write a new file (single-step modes only); existing outputs are not overwritten",
+    )
+    parser.add_argument(
+        "--no-auto-bdi",
+        action="store_false",
+        dest="auto_bdi",
+        default=AUTO_BDI,
+        help=(
+            "Disable Auto-BDI in RTL and forward modes. "
+            "In reverse mode this option is reserved for future BDI removal."
+        ),
     )
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     try:
-        report = run_batch(args.paths, args.mode, args.new)
+        report = run_batch(args.paths, args.mode, args.new, auto_bdi=args.auto_bdi)
     except ValueError as exc:
         parser.error(str(exc))
     return 1 if any(item.status == "error" for item in report) else 0

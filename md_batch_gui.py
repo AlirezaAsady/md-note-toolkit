@@ -10,6 +10,7 @@ import md_batch
 
 DEFAULT_MODE = md_batch.DEFAULT_MODE
 NEW_FILE = md_batch.NEW_FILE
+AUTO_BDI = md_batch.AUTO_BDI
 WINDOW_SIZE = "1000x720"
 
 
@@ -56,6 +57,7 @@ class App:
         options.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 10))
         self.mode_var = tk.StringVar(value=DEFAULT_MODE)
         self.new_var = tk.BooleanVar(value=NEW_FILE)
+        self.auto_bdi_var = tk.BooleanVar(value=AUTO_BDI)
         modes = ttk.Frame(options)
         modes.pack(fill="x", padx=8, pady=8)
         for label, mode in (
@@ -72,6 +74,15 @@ class App:
             variable=self.new_var,
         )
         self.new_check.pack(anchor="w", padx=8, pady=(0, 4))
+
+        self.auto_bdi_check = ttk.Checkbutton(
+            options,
+            text="Auto-BDI for RTL/Color+RTL; reserved for BDI removal in Reverse",
+            variable=self.auto_bdi_var,
+        )
+        self.auto_bdi_check.pack(anchor="w", padx=8, pady=(0, 4))
+        self.controls.append(self.auto_bdi_check)
+
         self.output_var = tk.StringVar()
         ttk.Label(options, textvariable=self.output_var).pack(anchor="w", padx=8, pady=(0, 8))
         self.mode_var.trace_add("write", self.update_output)
@@ -158,20 +169,32 @@ class App:
             self.log("No input paths")
             return
         mode, new_file = self.mode_var.get(), self.new_var.get()
+        auto_bdi = self.auto_bdi_var.get()
         self.busy = True
         self.last_report = []
         for control in self.controls:
             control.config(state="disabled")
         self.update_output()
         self.status_var.set("Running…")
-        self.log(f"Starting: {mode}; files={len(paths)}; new_file={new_file}")
-        threading.Thread(target=self.worker, args=(paths, mode, new_file), daemon=False).start()
+        self.log(
+            f"Starting: {mode}; files={len(paths)}; "
+            f"new_file={new_file}; auto_bdi={auto_bdi}"
+        )
+        threading.Thread(
+            target=self.worker,
+            args=(paths, mode, new_file, auto_bdi),
+            daemon=False,
+        ).start()
         self.root.after(50, self.drain_events)
 
-    def worker(self, paths, mode, new_file):
+    def worker(self, paths, mode, new_file, auto_bdi):
         try:
             report = md_batch.run_batch(
-                paths, mode, new_file, log=lambda message: self.events.put(("log", message)),
+                paths,
+                mode,
+                new_file,
+                log=lambda message: self.events.put(("log", message)),
+                auto_bdi=auto_bdi,
             )
             self.events.put(("done", report))
         except Exception as exc:
