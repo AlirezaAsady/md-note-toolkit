@@ -209,10 +209,7 @@ def test_persian_owned_paren_is_not_wrapped() -> None:
         ("ISNULL a, b)", "<bdi> ISNULL a, b) </bdi>"),
         ("`Enum`.", "`Enum`."),
         ("1. Inheritance", "1. Inheritance"),
-        (
-            "[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)",
-            "[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)",
-        ),
+        ("[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)", "[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)"),
         ("**composition** یعنی رابطه", "**composition** یعنی رابطه"),
         ("> `super()` یعنی کلاس بعدی", "> <bdi> `super()` </bdi> یعنی کلاس بعدی"),
         ("1. فقط یک عملیات", "1. فقط یک عملیات"),
@@ -435,7 +432,7 @@ def test_malformed_lines_do_not_poison_following_lines() -> None:
     ]
 
 
-_HANG_PROBE_CHILD = r"""
+_HANG_PROBE_CHILD = r'''
 import json
 import sys
 
@@ -446,7 +443,7 @@ for case in json.load(sys.stdin):
     source = '<div dir="rtl">\n' + case + '\n</div>\n'
     result = m.convert_text(source)
     print(len(result.text.splitlines()))
-"""
+'''
 
 
 def test_malformed_inline_markers_never_hang() -> None:
@@ -568,6 +565,49 @@ def test_normal_space_still_separates(source: str, expected: str) -> None:
     assert converted_line(source) == expected
 
 
+# A neutral is Persian-owned when no U+0020 separates it from a Persian word;
+# the space symbol and its entity do not separate. The ownership split already
+# keeps such a neutral outside the wrapper, and the wrapper itself appears only
+# when the Latin part needs isolation by its own rules - a plain phrase such as
+# "collected 2 items" has no edge neutral, so it is never wrapped.
+GLUED_TAIL_CASES = [
+    (
+        "collected 2 items :" + SPACE_SYMBOL + "فقط",
+        "collected 2 items :&nbsp;فقط",
+    ),
+    ("collected 2 items :&nbsp;فقط", "collected 2 items :&nbsp;فقط"),
+    (
+        "items :" + SPACE_SYMBOL + "___فقط",
+        "items :&nbsp;___فقط",
+    ),
+    # the colon is glued to the Latin word here, so the phrase must stay whole
+    ("collected 2 items:" + SPACE_SYMBOL + "فقط", "collected 2 items:&nbsp;فقط"),
+    # the dash at the edge is why this one is wrapped, not the glued colon
+    (
+        "-q (quiet) :" + SPACE_SYMBOL + "فقط",
+        "<bdi> -q (quiet) </bdi> :&nbsp;فقط",
+    ),
+    # a normal space ends the glue, so the neutral stays inside the wrapper
+    ("-q (quiet) : فقط", "<bdi> -q (quiet) : </bdi> فقط"),
+    ("collected 2 items : فقط", "<bdi> collected 2 items : </bdi> فقط"),
+    ("collected 2 items: فقط", "<bdi> collected 2 items: </bdi> فقط"),
+    (
+        "collected 2 items : " + SPACE_SYMBOL + "فقط",
+        "<bdi> collected 2 items : </bdi> &nbsp;فقط",
+    ),
+    # unchanged neighbours: the next character is Latin, or Persian is on the left
+    ("مسیر /etc/hosts", "مسیر <bdi> /etc/hosts </bdi>"),
+    ("خروجی" + SPACE_SYMBOL + ": 42 rows", "خروجی&nbsp;: 42 rows"),
+]
+
+
+@pytest.mark.parametrize(("source", "expected"), GLUED_TAIL_CASES)
+def test_neutral_glued_to_persian_leaves_the_wrapper(
+    source: str, expected: str
+) -> None:
+    assert converted_line(source) == expected
+
+
 def test_no_persian_still_uses_old_rules() -> None:
     assert converted_line("-v") == "<bdi> -v </bdi>"
     assert converted_line("A+B") == "A+B"
@@ -605,7 +645,10 @@ def test_space_symbol_reverse_keeps_entity() -> None:
 
 def test_persian_parenthesis_does_not_own_inner_code() -> None:
     source = "اگر هر کلاس مستقیم والدش را صدا بزند (نه `super()`), یا"
-    expected = "اگر هر کلاس مستقیم والدش را صدا بزند " "(نه <bdi> `super()` </bdi>), یا"
+    expected = (
+        "اگر هر کلاس مستقیم والدش را صدا بزند "
+        "(نه <bdi> `super()` </bdi>), یا"
+    )
     assert converted_line(source) == expected
 
 
@@ -631,9 +674,13 @@ def test_space_symbol_before_colon_does_not_wrap_heading_tail() -> None:
 
 
 def test_paired_dunder_inside_quotes_is_transparent() -> None:
-    assert converted_line('سلام من `"__in it__"` هستم') == 'سلام من `"__in it__"` هستم'
     assert (
-        converted_line('سلام من `"__in + it__"` هستم') == 'سلام من `"__in + it__"` هستم'
+        converted_line('سلام من `"__in it__"` هستم')
+        == 'سلام من `"__in it__"` هستم'
+    )
+    assert (
+        converted_line('سلام من `"__in + it__"` هستم')
+        == 'سلام من `"__in + it__"` هستم'
     )
 
 
