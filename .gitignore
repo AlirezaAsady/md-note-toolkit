@@ -47,6 +47,10 @@ htmlcov/
 # Local scratch space for experiments and bug reproduction
 /scratch/
 
+# Per-test scopes from tests/test_md_batch.py. They live inside the repo
+# because os.replace() cannot cross drives. Safe to delete at any time.
+.tmp/
+
 # ---------------------------------------------------------------
 # OS and editor noise
 # ---------------------------------------------------------------
