@@ -4,10 +4,13 @@
 Step A (option "Color"): <span class="..."> -> ^^x^^ / !!x!!   and   <details> block -> ^! ... !^
            and the bidi marker: <bdi>X</bdi> -> "@@ X @@"
 Step B (option "RTL" or "headings only"): removes the <div dir="rtl"> wrappers
-Step C (option): removes a <link ...> on the first line
+Step C (option "BDI wrappers"): removes <bdi>...</bdi> and "@@ ... @@" wrappers
+Step D (option): removes a <link ...> on the first line
 
 Every step works on its own. Step B only touches the exact wrapper pattern the RTL
 script writes, so <div dir="ltr">, <details>, spans and code are never damaged by it.
+Step C uses a placeholder approach so a wrapper containing inline code is handled
+as a single unit, never split across segments.
 """
 
 import os
@@ -18,48 +21,72 @@ from html import unescape
 from pathlib import Path
 from tkinter import filedialog, ttk
 
+from md_bdi_reverse import reverse_bdi_markdown
 from md_recycle import to_recycle_bin
 
 # ---------------------------------------------------------------- settings
-# Span rules: "prefix=marker" pairs. Only the FIRST class of a span counts
-# ("r hy s32" -> "r", "hb r" -> "hb"). The first matching prefix wins and
-# "*" means everything else. The GUI box starts with this value.
 RULES = "h=!!, *=^^"
 FOOT_CLASSES = ("p", "g")
 FOOT_OPEN = "¹²³⁴⁵⁶⁷⁸⁹⁰"
-# Summary text that means a bare "^!". Must stay equal to DEFAULT_SUMMARY in
-# md_color_gui.py, or a titleless fold no longer round-trips.
 DEFAULT_SUMMARY = "نمایش جواب"
-REVERSE_COLOR = True  # start value of the "Color" checkbox
-REMOVE_RTL = True  # start value of the "RTL (all)" checkbox
-HEADINGS_ONLY = False  # start value of the "RTL around headings only" checkbox
-HEADING_LEVELS = "1-6"  # start value of the levels box: "2-3", "1,4", "1,3-4", "0-10"
-REMOVE_LINK = True  # start value of the "Remove first-line <link>" checkbox
+REVERSE_COLOR = True  # "Color" checkbox
+REMOVE_RTL = True  # "RTL (all)" checkbox
+REMOVE_BDI = True  # "BDI wrappers" checkbox  <-- new
+HEADINGS_ONLY = False  # "RTL around headings only" checkbox
+HEADING_LEVELS = "1-6"
+REMOVE_LINK = True  # "Remove first-line <link>" checkbox
+# Space symbol: forward turns the visible character ␣ (U+2423) into &nbsp;,
+# so reverse turns the entity back into the symbol. A hand-written &nbsp; is
+# therefore read as the symbol - that is the price of a clean round trip.
+# The escape &#x2423; is an entity, not the entity this step looks for, so it
+# is never touched. Fenced code, inline code and headings are skipped, exactly
+# like forward.
+REVERSE_SPACE = True  # "Space symbol (&nbsp; -> ␣)" checkbox
+SPACE_SYMBOL = "\u2423"  # ␣
+SPACE_HTML = "&nbsp;"
 
 # ---------------------------------------------------------------- core logic
-FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")  # fenced code block line
-HEADING_RE = re.compile(r"^ {0,3}#")  # heading line
-CODE_RE = re.compile(r"(`+)(.+?)\1")  # inline code span
-HOLD_RE = re.compile(r"\x00(\d+)\x00")  # placeholder for hidden code
-# innermost span only: its content must not contain another <span
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+HEADING_RE = re.compile(r"^ {0,3}#")
+CODE_RE = re.compile(r"(`+)(.+?)\1")
+HOLD_RE = re.compile(r"\x00(\d+)\x00")
 SPAN_RE = re.compile(r'<span\s+class\s*=\s*"([^"]*)"\s*>((?:(?!<span\b).)+?)</span>')
 FOOT_RE = re.compile(rf"[{re.escape(FOOT_OPEN)}][^\s\x00]*" if FOOT_OPEN else r"(?!)")
-# The title line and its parent are recognised by tag, not by one fixed
-# spelling: an English title may carry a manual dir="ltr" on either of them.
 SUMMARY_RE = re.compile(r"^<summary(?:\s[^>]*)?>(.*)</summary>$", re.I)
 LINK_RE = re.compile(r"^\s*<link\b[^>]*>\s*$", re.I)
 DIV_RTL = '<div dir="rtl">'
 DETAILS_OPEN_RE = re.compile(r"^<details(?:\s[^>]*)?>$", re.I)
 DIV_LTR_RE = re.compile(r'^<div\s+dir="ltr"\s*>$', re.I)
-# bidi marker contract: "@@ X @@" <-> <bdi>X</bdi>. Reverse accepts attribute-less
-# <bdi> only, same line only, non-greedy; every other shape warns and stays put.
+
+# Used by Step A (Color) – original bdi_to_markers contract
 BDI_OPEN_RE = re.compile(r"<bdi(\s[^>]*)?>", re.I)
 BDI_CLOSE_RE = re.compile(r"</bdi\s*>", re.I)
 BDI_ANY_RE = re.compile(r"<bdi", re.I)
 
+# Used by Step C (BDI wrappers) – placeholder-based, attribute-tolerant
+_BDI_OPEN_C = re.compile(r"<bdi\b[^>]*>", re.I)
+_BDI_CLOSE_C = re.compile(r"</bdi\s*>", re.I)
+_AT_OPEN = re.compile(r"@@\s")  # "@@ " starts the marker
+_INLINE_PH = "\ue000ICODE_{:08d}\ue001"  # private-use placeholder
+# Split on HTML tags, keeping them, so the entity is never rewritten inside an
+# attribute (e.g. <img alt="&nbsp;">) while prose inside a leftover tag still
+# converts.
+TAG_SPLIT_RE = re.compile(r"(<[^>]+>)")
+
+
+def symbols_back(text):
+    # &nbsp; -> ␣ only in the text between tags, never inside a tag itself
+    parts = TAG_SPLIT_RE.split(text)
+    for i in range(0, len(parts), 2):  # even indexes are the text parts
+        if SPACE_HTML in parts[i]:
+            parts[i] = parts[i].replace(SPACE_HTML, SPACE_SYMBOL)
+    return "".join(parts)
+
+
+# ============================================================ Step A helpers
+
 
 def parse_rules(text):
-    # "h=!!, *=^^" -> ([("h", "!!")], "^^")
     prefixes, default = [], None
     for part in text.split(","):
         if "=" not in part:
@@ -98,7 +125,7 @@ def is_footnote_span(m, text):
 def spans_to_markers(line, rules):
     held = []
 
-    def hide(m):  # protect inline code, like the original does
+    def hide(m):
         held.append(m.group(0))
         return f"\x00{len(held) - 1}\x00"
 
@@ -107,11 +134,11 @@ def spans_to_markers(line, rules):
             return unescape(m.group(2))
         marker = pick_marker(m.group(1), rules)
         if marker is None:
-            return m.group(0)  # no rule matched -> leave it
+            return m.group(0)
         return f"{marker}{m.group(2)}{marker}"
 
     text = CODE_RE.sub(hide, line)
-    while True:  # repeat so nested spans unwrap from the inside out
+    while True:
         new = SPAN_RE.sub(repl, text)
         if new == text:
             break
@@ -120,13 +147,11 @@ def spans_to_markers(line, rules):
 
 
 def bdi_to_markers(line, lineno):
-    # <bdi>X</bdi> -> "@@ X @@": exactly one space added on each inner side,
-    # X kept byte-for-byte. Rejected shapes stay unchanged and warn once.
-    # Returns (new line, warnings).
+    """Step A: <bdi>X</bdi> -> "@@ X @@"  (original logic, unchanged)."""
     warnings = []
     held = []
 
-    def hide(m):  # inline code is invisible to every check below
+    def hide(m):
         held.append(m.group(0))
         return f"\x00{len(held) - 1}\x00"
 
@@ -146,7 +171,7 @@ def bdi_to_markers(line, lineno):
             continue
         if om is None:
             break
-        if om.group(1) is not None:  # any attribute, e.g. dir="ltr"
+        if om.group(1) is not None:
             warn("<bdi> with attributes is not mapped")
             pair = BDI_CLOSE_RE.search(text, om.end())
             stop = pair.end() if pair else om.end()
@@ -168,12 +193,12 @@ def bdi_to_markers(line, lineno):
             bad = "<bdi> content is empty"
         elif "@@" in inner:
             bad = '<bdi> content contains "@@"'
-        elif "|" in inner:  # inline code is hidden, so this "|" is outside it
+        elif "|" in inner:
             bad = '<bdi> content contains "|" outside inline code'
         if bad:
             warn(bad)
             stop = cm.end()
-            if nested:  # swallow the whole nest so it warns exactly once
+            if nested:
                 depth, scan = 1, om.end()
                 while depth > 0:
                     o = BDI_OPEN_RE.search(text, scan)
@@ -198,6 +223,171 @@ def bdi_to_markers(line, lineno):
     return HOLD_RE.sub(lambda m: held[int(m.group(1))], "".join(out)), warnings
 
 
+# ============================================================ Step C helpers
+
+
+def _protect_inline_code(line):
+    """Hide inline-code runs behind placeholders so BDI tags that span
+    over backtick runs are still seen as a single unit."""
+    protected = []
+    out = []
+    pos = 0
+    n = len(line)
+    while pos < n:
+        tick = line.find("`", pos)
+        if tick == -1:
+            out.append(line[pos:])
+            break
+        end = tick + 1
+        while end < n and line[end] == "`":
+            end += 1
+        delim = line[tick:end]
+        close = line.find(delim, end)
+        if close == -1:
+            out.append(line[pos:])
+            break
+        close_end = close + len(delim)
+        out.append(line[pos:tick])
+        idx = len(protected)
+        protected.append(line[tick:close_end])
+        out.append(_INLINE_PH.format(idx))
+        pos = close_end
+    return "".join(out), protected
+
+
+def _restore_inline_code(line, protected):
+    for idx, original in enumerate(protected):
+        line = line.replace(_INLINE_PH.format(idx), original)
+    return line
+
+
+def _find_bdi_close(text, start):
+    """Return (close_start, close_end) of the matching </bdi>, or None."""
+    depth = 1
+    pos = start
+    while pos < len(text):
+        nxt_o = _BDI_OPEN_C.search(text, pos)
+        nxt_c = _BDI_CLOSE_C.search(text, pos)
+        if nxt_c is None:
+            return None
+        if nxt_o is not None and nxt_o.start() < nxt_c.start():
+            depth += 1
+            pos = nxt_o.end()
+            continue
+        depth -= 1
+        if depth == 0:
+            return nxt_c.start(), nxt_c.end()
+        pos = nxt_c.end()
+    return None
+
+
+def _remove_bdi_tags(text, lineno, warnings):
+    """Remove complete <bdi>…</bdi> pairs; report incomplete ones."""
+    out = []
+    pos = 0
+    while pos < len(text):
+        nxt_o = _BDI_OPEN_C.search(text, pos)
+        nxt_c = _BDI_CLOSE_C.search(text, pos)
+
+        # Orphan closing tag before any opening tag
+        if nxt_c is not None and (nxt_o is None or nxt_c.start() < nxt_o.start()):
+            warnings.append(
+                f"Line {lineno}: stray </bdi> without opening <bdi>, left unchanged"
+            )
+            out.append(text[pos : nxt_c.end()])
+            pos = nxt_c.end()
+            continue
+
+        if nxt_o is None:
+            out.append(text[pos:])
+            break
+
+        result = _find_bdi_close(text, nxt_o.end())
+        if result is None:
+            warnings.append(
+                f"Line {lineno}: <bdi> has no closing </bdi> on the same line, left unchanged"
+            )
+            out.append(text[pos:])
+            break
+
+        close_start, close_end = result
+        out.append(text[pos : nxt_o.start()])
+        # Recurse so nested <bdi> inside the content is also unwrapped
+        inner = text[nxt_o.end() : close_start]
+        inner, _ = _remove_bdi_tags(inner, lineno, warnings)
+        # Strip exactly one generated padding space from each side
+        if len(inner) >= 2 and inner[0] == " " and inner[-1] == " ":
+            inner = inner[1:-1]
+        out.append(inner)
+        pos = close_end
+    return "".join(out), warnings
+
+
+def _remove_at_markers(text, lineno, warnings):
+    """Remove complete "@@ … @@" pairs; report unclosed ones."""
+    out = []
+    pos = 0
+    while pos < len(text):
+        opening = text.find("@@ ", pos)
+        if opening == -1:
+            out.append(text[pos:])
+            break
+        closing = text.find(" @@", opening + 3)
+        if closing == -1:
+            warnings.append(
+                f"Line {lineno}: opening @@ has no closing @@, left unchanged"
+            )
+            out.append(text[pos:])
+            break
+        out.append(text[pos:opening])
+        out.append(text[opening + 3 : closing])
+        pos = closing + 3
+    return "".join(out), warnings
+
+
+def remove_bdi_line(line, lineno, warnings):
+    """Step C: process one non-fenced line.
+
+    Inline code is hidden behind placeholders first so a <bdi> or @@
+    wrapper that contains backtick runs is seen as one complete unit.
+    """
+    protected_line, inline_code = _protect_inline_code(line)
+    protected_line, warnings = _remove_bdi_tags(protected_line, lineno, warnings)
+    protected_line, warnings = _remove_at_markers(protected_line, lineno, warnings)
+    return _restore_inline_code(protected_line, inline_code), warnings
+
+
+def remove_bdi(lines, warnings):
+    """Step C: remove generated BDI wrappers using the standalone reverse core.
+
+    The standalone core preserves fenced code blocks, protects inline code,
+    handles wrappers that span across inline code, reports incomplete wrappers,
+    and is idempotent.
+    """
+    text = "\n".join(lines)
+    local_warnings = []
+
+    def collect_log(entry):
+        if entry.level == "WARNING":
+            location = []
+            if entry.line is not None:
+                location.append(f"Line {entry.line}")
+            if entry.column is not None:
+                location.append(f"column {entry.column}")
+            where = ", ".join(location)
+            message = entry.message
+            if entry.preview:
+                message = f"{message}: {entry.preview}"
+            local_warnings.append(f"{where}: {message}" if where else message)
+
+    updated, _warning_count = reverse_bdi_markdown(text, on_log=collect_log)
+    warnings.extend(local_warnings)
+    return updated.split("\n")
+
+
+# ============================================================ shared helpers
+
+
 def blank(lines, k):
     return 0 <= k < len(lines) and not lines[k].strip()
 
@@ -207,19 +397,18 @@ def is_at(lines, k, text):
 
 
 def colors_back(lines, rules, warnings):
-    # Step A: spans -> markers, details block -> ^! / !^
     out, fence, depth = [], None, 0
     i = 0
     while i < len(lines):
         line = lines[i]
         m = FENCE_RE.match(line)
         if fence is None:
-            if m:  # opening fence
+            if m:
                 fence = m.group(1)
                 out.append(line)
                 i += 1
                 continue
-        else:  # inside a code block
+        else:
             if (
                 m
                 and m.group(1)[0] == fence[0]
@@ -232,8 +421,6 @@ def colors_back(lines, rules, warnings):
             continue
         s = line.strip()
         if DETAILS_OPEN_RE.match(s):
-            # Recognised by tag, not by one fixed spelling: any dir on the
-            # parent, any attributes on the title, optional LTR baseline div.
             j = i + 1
             while j < len(lines) and not lines[j].strip():
                 j += 1
@@ -263,7 +450,6 @@ def colors_back(lines, rules, warnings):
             out.append(line)
             i += 1
             continue
-        # closing lines: blank, optional </div>, </details>, blank
         if depth > 0:
             if (
                 blank(lines, i)
@@ -285,12 +471,12 @@ def colors_back(lines, rules, warnings):
                 depth -= 1
                 i += 1
                 continue
-        if HEADING_RE.match(line):  # headings were skipped by the original
+        if HEADING_RE.match(line):
             out.append(line)
             i += 1
             continue
-        new, bdi_warns = bdi_to_markers(line, i + 1)  # bidi before spans, so
-        warnings.extend(bdi_warns)  # <bdi><span ...>x</span></bdi> -> @@ !!x!! @@
+        new, bdi_warns = bdi_to_markers(line, i + 1)
+        warnings.extend(bdi_warns)
         new = spans_to_markers(new, rules)
         if re.search(r"<span\b", CODE_RE.sub("", new)):
             warnings.append(
@@ -305,13 +491,56 @@ def colors_back(lines, rules, warnings):
     return out
 
 
-HEADING_LEVEL_RE = re.compile(
-    r"^ {0,3}(#{1,6})(?:\s|$)"
-)  # ATX heading, level = '#' count
+def _space_back_line(line):
+    # one line: &nbsp; -> ␣, with inline code held out like forward does
+    held = []
+
+    def hide(m):
+        held.append(m.group(0))
+        return f"\x00{len(held) - 1}\x00"
+
+    text = CODE_RE.sub(hide, line)
+    text = symbols_back(text)
+    return HOLD_RE.sub(lambda m: held[int(m.group(1))], text)
+
+
+def spaces_back(lines):
+    """Step E: &nbsp; -> ␣, the reverse of the forward space-symbol step.
+
+    Runs last on purpose. Forward writes the entity first, then builds the
+    color spans, then wraps BDI - so by now every wrapper and span is gone and
+    only plain text is left to convert. Fenced code, headings and inline code
+    are skipped because forward skips them too.
+    """
+    out, fence = [], None
+    for line in lines:
+        m = FENCE_RE.match(line)
+        if fence is None:
+            if m:  # opening fence
+                fence = m.group(1)
+                out.append(line)
+                continue
+        else:  # inside a code block
+            if (
+                m
+                and m.group(1)[0] == fence[0]
+                and len(m.group(1)) >= len(fence)
+                and line.strip() == m.group(1)
+            ):
+                fence = None
+            out.append(line)
+            continue
+        if HEADING_RE.match(line):  # headings are skipped by forward too
+            out.append(line)
+            continue
+        out.append(_space_back_line(line))
+    return out
+
+
+HEADING_LEVEL_RE = re.compile(r"^ {0,3}(#{1,6})(?:\s|$)")
 
 
 def parse_levels(text):
-    # "2-3" / "1,4" / "1,3-4" -> set of levels; junk ignored, clamped to 1-6
     levels = set()
     for part in text.split(","):
         part = part.strip()
@@ -321,7 +550,7 @@ def parse_levels(text):
         if m:
             lo, hi = int(m.group(1)), int(m.group(2))
             if lo > hi:
-                lo, hi = hi, lo  # "4-2" works like "2-4"
+                lo, hi = hi, lo
             levels.update(range(lo, hi + 1))
         elif part.isdigit():
             levels.add(int(part))
@@ -329,7 +558,6 @@ def parse_levels(text):
 
 
 def is_lone_heading(content, levels):
-    # True if the wrapped content is exactly one heading line with a wanted level
     text = [ln for ln in content if ln.strip()]
     if len(text) != 1:
         return False
@@ -338,8 +566,6 @@ def is_lone_heading(content, levels):
 
 
 def find_rtl_close(lines, i):
-    # lines[i] is the rtl open tag, lines[i + 1] is blank.
-    # Returns the index of the matching </div>, or None if the pattern is broken.
     for j in range(i + 2, len(lines)):
         s = lines[j].strip()
         if s == "</div>":
@@ -350,11 +576,6 @@ def find_rtl_close(lines, i):
 
 
 def remove_rtl(lines, warnings, levels=None):
-    # Step B: <div dir="rtl"> + blank ... blank + </div>  ->  the bare lines
-    # levels=None -> unwrap every group; a set -> only groups that hold one lone
-    # heading of those levels (anything else stays wrapped)
-    # Fold bodies are unwrapped too: the RTL stage wraps them since FOLD_BODY.
-    # Code fences stay raw, so a wrapper-looking line inside one is never read.
     out, in_code = [], False
     i = 0
     while i < len(lines):
@@ -378,7 +599,7 @@ def remove_rtl(lines, warnings, levels=None):
             else:
                 content = lines[i + 2 : j - 1]
                 if levels is None or is_lone_heading(content, levels):
-                    out.extend(content)  # content only; blank after </div> stays
+                    out.extend(content)
                     i = j + 1
                     continue
         out.append(line)
@@ -387,7 +608,6 @@ def remove_rtl(lines, warnings, levels=None):
 
 
 def remove_link(lines):
-    # Step C: drop a <link ...> on the first line plus the blank lines after it
     if lines and LINK_RE.match(lines[0]):
         k = 1
         while k < len(lines) and not lines[k].strip():
@@ -396,35 +616,48 @@ def remove_link(lines):
     return lines
 
 
-def process(lines, rules, do_color, do_rtl, heading_levels, do_link):
-    # lines in (no line endings) -> (lines out, warnings)
-    # do_rtl wins over heading_levels (a set of levels, empty = off)
+def process(
+    lines, rules, do_color, do_rtl, heading_levels, do_bdi, do_link, do_space=None
+):
+    """lines in (no line endings) -> (lines out, warnings)"""
     warnings = []
+    do_space = REVERSE_SPACE if do_space is None else do_space
+
+    # Remove BDI before Color. Otherwise Color converts:
+    # <bdi> keep this </bdi> -> @@  keep this  @@
+    # and leaves generated padding spaces behind.
+    if do_bdi:
+        lines = remove_bdi(lines, warnings)  # A
+
     if do_color:
-        lines = colors_back(lines, rules, warnings)  # A
+        lines = colors_back(lines, rules, warnings)  # B
+
     if do_rtl:
-        lines = remove_rtl(lines, warnings)  # B, every wrapper
+        lines = remove_rtl(lines, warnings)  # C - every wrapper
     elif heading_levels:
-        lines = remove_rtl(lines, warnings, heading_levels)  # B, lone headings only
+        lines = remove_rtl(lines, warnings, heading_levels)  # C - lone headings
+
+    # After every wrapper: forward turns ␣ into &nbsp; inside the color step,
+    # which runs before the BDI wrapper is written. Converting the entity
+    # earlier would leave ␣ inside a span or a <bdi> and break their patterns.
+    if do_space:
+        lines = spaces_back(lines)  # E
+
     if do_link:
-        lines = remove_link(lines)  # C
+        lines = remove_link(lines)  # D
+
     return lines, warnings
 
 
 # ------------------------------------------------------------- file helpers
+
+
 def default_out(src):
-    # notes.out.md -> notes.raw.md (same folder)
     stem = src.stem[:-4] if src.stem.endswith(".out") else src.stem
     return src.with_name(stem + ".raw.md")
 
 
 def retire_original(src):
-    """Move the original out of the way before the result takes its name.
-
-    Windows sends it to the Recycle Bin. Other platforms have no shell recycle
-    API, so the file is renamed to <name>.bak instead - still recoverable.
-    Returns the backup path, or None when the Recycle Bin was used.
-    """
     if os.name == "nt":
         to_recycle_bin(src)
         return None
@@ -439,31 +672,49 @@ def retire_original(src):
 
 
 # ----------------------------------------------------------------------- GUI
+
+
 class App:
     def __init__(self, root):
         self.root = root
-        self.eol = "\n"  # line ending of the loaded file
+        self.eol = "\n"
         root.title("Markdown reverse converter")
         root.geometry("1100x720")
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
 
-        # Very top: what to reverse (each part works on its own)
+        # ── top bar: four checkboxes in one row ───────────────────────────
         what = ttk.LabelFrame(root, text="What to reverse")
         what.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 0))
-        what.columnconfigure((0, 1), weight=1, uniform="w")
+        # Four equal columns for the four main checkboxes
+        what.columnconfigure((0, 1, 2, 3), weight=1, uniform="w")
+
         self.color_var = tk.BooleanVar(value=REVERSE_COLOR)
         self.rtl_var = tk.BooleanVar(value=REMOVE_RTL)
+        self.bdi_var = tk.BooleanVar(value=REMOVE_BDI)  # new
+        self.space_var = tk.BooleanVar(value=REVERSE_SPACE)
         self.head_var = tk.BooleanVar(value=HEADINGS_ONLY)
         self.levels_var = tk.StringVar(value=HEADING_LEVELS)
+
         ttk.Checkbutton(
             what, text="Color (spans, ^! blocks)", variable=self.color_var
         ).grid(row=0, column=0, sticky="w", padx=6, pady=3)
+
         ttk.Checkbutton(what, text="RTL wrappers (all)", variable=self.rtl_var).grid(
             row=0, column=1, sticky="w", padx=6, pady=3
         )
+
+        ttk.Checkbutton(
+            what, text="BDI wrappers (<bdi> / @@)", variable=self.bdi_var
+        ).grid(row=0, column=2, sticky="w", padx=6, pady=3)
+
+        ttk.Checkbutton(
+            what, text="Space symbol (&nbsp; -> ␣)", variable=self.space_var
+        ).grid(row=0, column=3, sticky="w", padx=6, pady=3)
+
+        # Second row: headings-only sub-option (spans columns 0-3)
         hf = ttk.Frame(what)
-        hf.grid(row=1, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 3))
+        hf.grid(row=1, column=0, columnspan=4, sticky="w", padx=6, pady=(0, 3))
         ttk.Checkbutton(
             hf, text="RTL around headings only, levels:", variable=self.head_var
         ).pack(side="left")
@@ -471,10 +722,11 @@ class App:
             side="left", padx=(6, 0)
         )
         ttk.Label(
-            hf, text='e.g. 1-6, 2,3,4, 0-10  (ignored while "RTL wrappers (all)" is on)'
+            hf,
+            text='e.g. 1-6, 2,3,4, 0-10  (ignored while "RTL wrappers (all)" is on)',
         ).pack(side="left", padx=8)
 
-        # Middle: the two editable panels
+        # ── middle panels ─────────────────────────────────────────────────
         top = ttk.Frame(root)
         top.grid(row=1, column=0, sticky="nsew", padx=8, pady=(8, 4))
         top.columnconfigure((0, 1), weight=1, uniform="p")
@@ -487,10 +739,14 @@ class App:
             self.paste_clip,
         )
         self.right = self._panel(
-            top, 1, "Raw file (markers)", "Copy to clipboard", self.copy_clip
+            top,
+            1,
+            "Raw file (markers)",
+            "Copy to clipboard",
+            self.copy_clip,
         )
 
-        # Bottom: paths + rules (left) and options (right), side by side
+        # ── bottom: paths + rules (left) | options (right) ───────────────
         bottom = ttk.Frame(root)
         bottom.grid(row=2, column=0, sticky="ew", padx=8, pady=4)
         bottom.columnconfigure(0, weight=3)
@@ -529,7 +785,7 @@ class App:
             side="left", expand=True, fill="x", padx=(4, 0)
         )
 
-        # Log
+        # ── log ───────────────────────────────────────────────────────────
         logf = ttk.LabelFrame(root, text="Log")
         logf.grid(row=3, column=0, sticky="ew", padx=8, pady=(4, 8))
         logf.columnconfigure(0, weight=1)
@@ -539,7 +795,8 @@ class App:
         sb.grid(row=0, column=1, sticky="ns")
         self.log_box.config(yscrollcommand=sb.set)
 
-    # --- widget builders
+    # ── widget builders ───────────────────────────────────────────────────
+
     def _panel(self, parent, col, title, btn_text, btn_cmd):
         f = ttk.LabelFrame(parent, text=title)
         f.grid(row=0, column=col, sticky="nsew", padx=4)
@@ -560,7 +817,7 @@ class App:
         e = ttk.Entry(parent, textvariable=var)
         e.grid(row=row, column=1, sticky="ew", padx=4)
         if is_input:
-            e.bind("<Return>", lambda _e: self.load())  # typed path + Enter loads it
+            e.bind("<Return>", lambda _e: self.load())
         ttk.Button(parent, text="Browse", command=browse_cmd).grid(
             row=row, column=2, padx=2
         )
@@ -568,7 +825,8 @@ class App:
             parent, text="Paste path", command=lambda: self.paste_path(var, is_input)
         ).grid(row=row, column=3, padx=(2, 4))
 
-    # --- helpers
+    # ── helpers ───────────────────────────────────────────────────────────
+
     def log(self, msg):
         self.log_box.config(state="normal")
         self.log_box.insert("end", f"[{time.strftime('%H:%M:%S')}] {msg}\n")
@@ -577,7 +835,7 @@ class App:
 
     @staticmethod
     def clean(s):
-        return s.strip().strip('"')  # drop quotes from "Copy as path"
+        return s.strip().strip('"')
 
     def clipboard(self):
         try:
@@ -591,7 +849,8 @@ class App:
         widget.delete("1.0", "end")
         widget.insert("1.0", text)
 
-    # --- input / output paths
+    # ── paths ─────────────────────────────────────────────────────────────
+
     def browse_in(self):
         p = filedialog.askopenfilename(
             filetypes=[("Markdown", "*.md"), ("All files", "*.*")]
@@ -624,27 +883,29 @@ class App:
         except (OSError, UnicodeDecodeError) as e:
             self.log(f"Error: {e}")
             return
-        self.eol = "\r\n" if "\r\n" in raw else "\n"  # remember the original ending
+        self.eol = "\r\n" if "\r\n" in raw else "\n"
         self.set_text(self.left, raw.replace("\r\n", "\n"))
         self.right.delete("1.0", "end")
-        self.out_var.set(str(default_out(src)))  # default: same folder
+        self.out_var.set(str(default_out(src)))
         self.log(f"Loaded: {src}")
 
-    # --- clipboard
+    # ── clipboard ─────────────────────────────────────────────────────────
+
     def paste_clip(self):
         text = self.clipboard()
         if text is not None:
             self.set_text(self.left, text.replace("\r\n", "\n"))
-            self.in_var.set("")  # no source file for pasted text
+            self.in_var.set("")
             self.log("Pasted text from clipboard (no source file)")
 
     def copy_clip(self):
         self.root.clipboard_clear()
         self.root.clipboard_append(self.right.get("1.0", "end-1c"))
-        self.root.update()  # keep it after the app closes
+        self.root.update()
         self.log("Raw text copied to clipboard")
 
-    # --- actions
+    # ── actions ───────────────────────────────────────────────────────────
+
     def do_convert(self):
         rules = parse_rules(self.rules_var.get())
         if not rules[0] and rules[1] is None:
@@ -667,7 +928,9 @@ class App:
             self.color_var.get(),
             self.rtl_var.get(),
             levels,
+            self.bdi_var.get(),  # new
             self.link_var.get(),
+            self.space_var.get(),
         )
         self.set_text(self.right, "\n".join(result))
         for w in warnings:
@@ -686,7 +949,6 @@ class App:
                 src = Path(src_s)
                 if not src_s or not src.is_file():
                     raise ValueError("Replace needs an existing input file")
-                # Safe order: write temp -> original to Recycle Bin -> rename temp
                 tmp = src.with_name(src.name + ".tmp")
                 with open(tmp, "w", encoding="utf-8", newline="") as f:
                     f.write(data)
@@ -711,7 +973,7 @@ class App:
         except (OSError, ValueError) as e:
             self.log(f"Error: {e}")
             if tmp and tmp.exists():
-                tmp.unlink()  # clean up the temp file
+                tmp.unlink()
 
 
 if __name__ == "__main__":
