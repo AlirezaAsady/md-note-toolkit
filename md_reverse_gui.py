@@ -22,6 +22,7 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 
 from md_bdi_reverse import reverse_bdi_markdown
+from md_autobidi import _literal_island_spans
 from md_recycle import to_recycle_bin
 
 # ---------------------------------------------------------------- settings
@@ -122,13 +123,32 @@ def is_footnote_span(m, text):
     )
 
 
-def spans_to_markers(line, rules):
+def _hide_literals(line):
+    """Hide inline code and HTML comments behind placeholders.
+
+    Both are text the reader sees, so a <bdi> or <span> written inside one is
+    never markup and must not be mapped back to a marker.
+    """
+    spans = _literal_island_spans(line)
+
+    if not spans:
+        return line, []
+
     held = []
+    out = []
+    pos = 0
 
-    def hide(m):
-        held.append(m.group(0))
-        return f"\x00{len(held) - 1}\x00"
+    for start, end in spans:
+        out.append(line[pos:start])
+        held.append(line[start:end])
+        out.append(f"\x00{len(held) - 1}\x00")
+        pos = end
 
+    out.append(line[pos:])
+    return "".join(out), held
+
+
+def spans_to_markers(line, rules):
     def repl(m):
         if is_footnote_span(m, text):
             return unescape(m.group(2))
@@ -137,7 +157,7 @@ def spans_to_markers(line, rules):
             return m.group(0)
         return f"{marker}{m.group(2)}{marker}"
 
-    text = CODE_RE.sub(hide, line)
+    text, held = _hide_literals(line)
     while True:
         new = SPAN_RE.sub(repl, text)
         if new == text:
@@ -149,16 +169,11 @@ def spans_to_markers(line, rules):
 def bdi_to_markers(line, lineno):
     """Step A: <bdi>X</bdi> -> "@@ X @@"  (original logic, unchanged)."""
     warnings = []
-    held = []
-
-    def hide(m):
-        held.append(m.group(0))
-        return f"\x00{len(held) - 1}\x00"
 
     def warn(msg):
         warnings.append(f"Line {lineno}: {msg}, left unchanged")
 
-    text = CODE_RE.sub(hide, line)
+    text, held = _hide_literals(line)
     out = []
     pos = 0
     while pos < len(text):
@@ -478,7 +493,7 @@ def colors_back(lines, rules, warnings):
         new, bdi_warns = bdi_to_markers(line, i + 1)
         warnings.extend(bdi_warns)
         new = spans_to_markers(new, rules)
-        if re.search(r"<span\b", CODE_RE.sub("", new)):
+        if re.search(r"<span\b", _hide_literals(new)[0]):
             warnings.append(
                 f"Line {i + 1}: <span> with no matching rule, left unchanged"
             )

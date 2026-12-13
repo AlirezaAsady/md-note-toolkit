@@ -12,6 +12,7 @@ import pytest
 
 from md_autobidi import (
     AutoBidiResult,
+    _mask_literal_regions,
     analyze_brackets,
     convert_text,
     forward,
@@ -209,7 +210,10 @@ def test_persian_owned_paren_is_not_wrapped() -> None:
         ("ISNULL a, b)", "<bdi> ISNULL a, b) </bdi>"),
         ("`Enum`.", "`Enum`."),
         ("1. Inheritance", "1. Inheritance"),
-        ("[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)", "[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)"),
+        (
+            "[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)",
+            "[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)",
+        ),
         ("**composition** یعنی رابطه", "**composition** یعنی رابطه"),
         ("> `super()` یعنی کلاس بعدی", "> <bdi> `super()` </bdi> یعنی کلاس بعدی"),
         ("1. فقط یک عملیات", "1. فقط یک عملیات"),
@@ -229,6 +233,49 @@ def test_existing_bdi_is_preserved() -> None:
     source = "<bdi> `GETDATE()` </bdi>"
     assert process_line_content(source) == source
     assert forward(rtl_doc(source)) == rtl_doc(source)
+
+
+# A tag written inside an inline code span, or inside an HTML comment, is text
+# the reader sees; it is not markup. Pairing must skip it, otherwise the real
+# <bdi> never matches its closing tag and every pass wraps the same span again.
+NESTED_BDI_SOURCES = [
+    "تگ `<bdi>` را دستی بگذار",
+    "متن `a = (b)` و `<bdi>` اینجا",
+    "متن `<span>` و `x` اینجا",
+    "<!-- <bdi> --> مسیر /etc/hosts",
+]
+
+
+@pytest.mark.parametrize("source", NESTED_BDI_SOURCES)
+def test_literal_tag_does_not_nest_existing_bdi(source: str) -> None:
+    once = forward(rtl_doc(source))
+    assert forward(once) == once
+    assert "<bdi> <bdi>" not in once
+
+
+@pytest.mark.parametrize("source", NESTED_BDI_SOURCES)
+def test_literal_tag_round_trips(source: str) -> None:
+    doc = rtl_doc(source)
+    assert reverse(forward(doc)) == doc
+
+
+def test_code_span_tag_still_gets_its_own_wrapper() -> None:
+    once = forward(rtl_doc("تگ `<bdi>` را دستی بگذار"))
+    assert once.splitlines()[1] == "تگ <bdi> `<bdi>` </bdi> را دستی بگذار"
+
+
+def test_code_span_with_parens_keeps_its_decision() -> None:
+    source = rtl_doc("متن `a = (b)` و `x` اینجا")
+    once = forward(source)
+    assert once.splitlines()[1] == "متن <bdi> `a = (b)` </bdi> و `x` اینجا"
+    assert reverse(once) == source
+
+
+def test_mask_literal_regions_keeps_every_offset() -> None:
+    text = "fa `<bdi>` fa <!-- <bdi> -->"
+    masked = _mask_literal_regions(text)
+    assert len(masked) == len(text)
+    assert "<" not in masked
 
 
 # ---------------------------------------------------------------------------
@@ -432,7 +479,7 @@ def test_malformed_lines_do_not_poison_following_lines() -> None:
     ]
 
 
-_HANG_PROBE_CHILD = r'''
+_HANG_PROBE_CHILD = r"""
 import json
 import sys
 
@@ -443,7 +490,7 @@ for case in json.load(sys.stdin):
     source = '<div dir="rtl">\n' + case + '\n</div>\n'
     result = m.convert_text(source)
     print(len(result.text.splitlines()))
-'''
+"""
 
 
 def test_malformed_inline_markers_never_hang() -> None:
@@ -645,10 +692,7 @@ def test_space_symbol_reverse_keeps_entity() -> None:
 
 def test_persian_parenthesis_does_not_own_inner_code() -> None:
     source = "اگر هر کلاس مستقیم والدش را صدا بزند (نه `super()`), یا"
-    expected = (
-        "اگر هر کلاس مستقیم والدش را صدا بزند "
-        "(نه <bdi> `super()` </bdi>), یا"
-    )
+    expected = "اگر هر کلاس مستقیم والدش را صدا بزند " "(نه <bdi> `super()` </bdi>), یا"
     assert converted_line(source) == expected
 
 
@@ -674,13 +718,9 @@ def test_space_symbol_before_colon_does_not_wrap_heading_tail() -> None:
 
 
 def test_paired_dunder_inside_quotes_is_transparent() -> None:
+    assert converted_line('سلام من `"__in it__"` هستم') == 'سلام من `"__in it__"` هستم'
     assert (
-        converted_line('سلام من `"__in it__"` هستم')
-        == 'سلام من `"__in it__"` هستم'
-    )
-    assert (
-        converted_line('سلام من `"__in + it__"` هستم')
-        == 'سلام من `"__in + it__"` هستم'
+        converted_line('سلام من `"__in + it__"` هستم') == 'سلام من `"__in + it__"` هستم'
     )
 
 

@@ -711,7 +711,99 @@ def _parse_tag(tag: str) -> tuple[bool, str, str | None, bool] | None:
     return is_closing, tag_name, direction, is_self_closing
 
 
+_LITERAL_FILLER = "\x00"
+_LITERAL_PLACEHOLDER_OPEN = "\ue000"
+_LITERAL_PLACEHOLDER_CLOSE = "\ue001"
+
+
+def _literal_island_spans(text: str) -> list[tuple[int, int]]:
+    """Return the spans whose content is literal text, not markup.
+
+    Two kinds of island qualify: an inline-code span and an HTML comment. A
+    tag written inside one is characters the reader sees, so it is never
+    markup.
+    """
+    spans: list[tuple[int, int]] = []
+    index = 0
+    length = len(text)
+
+    while index < length:
+        if text[index] == "`":
+            found = _find_matching_backticks(text, index)
+            if found is not None:
+                spans.append((index, found[1]))
+                index = found[1]
+                continue
+        elif text.startswith("<!--", index):
+            close = text.find("-->", index + 4)
+            if close == -1:
+                # An unterminated comment still hides the rest of the line.
+                spans.append((index, length))
+                break
+            spans.append((index, close + 3))
+            index = close + 3
+            continue
+        index += 1
+
+    return spans
+
+
+def _mask_literal_regions(text: str) -> str:
+    """Blank out the literal islands so a tag inside one cannot be matched.
+
+    Every masked character is replaced one for one, which keeps all raw
+    offsets valid for the caller.
+    """
+    spans = _literal_island_spans(text)
+
+    if not spans:
+        return text
+
+    masked = list(text)
+
+    for start, end in spans:
+        for position in range(start, end):
+            masked[position] = _LITERAL_FILLER
+
+    return "".join(masked)
+
+
+def _protect_literal_islands(text: str) -> tuple[str, list[str]]:
+    """Replace each literal island with a placeholder and keep the original."""
+    spans = _literal_island_spans(text)
+
+    if not spans:
+        return text, []
+
+    parts: list[str] = []
+    originals: list[str] = []
+    position = 0
+
+    for index, (start, end) in enumerate(spans):
+        parts.append(text[position:start])
+        originals.append(text[start:end])
+        parts.append(
+            f"{_LITERAL_PLACEHOLDER_OPEN}{index}{_LITERAL_PLACEHOLDER_CLOSE}"
+        )
+        position = end
+
+    parts.append(text[position:])
+    return "".join(parts), originals
+
+
+def _restore_literal_islands(text: str, originals: list[str]) -> str:
+    """Put the literal islands back after the wrappers are handled."""
+    for index, original in enumerate(originals):
+        placeholder = (
+            f"{_LITERAL_PLACEHOLDER_OPEN}{index}{_LITERAL_PLACEHOLDER_CLOSE}"
+        )
+        text = text.replace(placeholder, original)
+
+    return text
+
+
 def _find_html_element_end(text: str, start: int, tag_name: str) -> int | None:
+    text = _mask_literal_regions(text)
     tag_name = tag_name.lower()
     first_match = HTML_TAG_RE.match(text, start)
     if first_match is None:
@@ -1893,6 +1985,8 @@ def _reverse_line(line: str, state: _DocumentState) -> str:
     if _update_fence_state(line, state):
         return line
 
+    line, literal_islands = _protect_literal_islands(line)
+
     previous = None
     current = line
 
@@ -1912,7 +2006,7 @@ def _reverse_line(line: str, state: _DocumentState) -> str:
             current,
         )
 
-    return current
+    return _restore_literal_islands(current, literal_islands)
 
 
 def _convert_reverse(text: str) -> AutoBidiResult:

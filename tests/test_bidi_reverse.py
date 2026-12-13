@@ -115,11 +115,42 @@ class TestBidiReverseGuards(unittest.TestCase):
     def test_at_markers_inside_inline_code(self):
         self.assert_untouched_quiet("use `@@ x @@` here")
 
+    def test_inside_html_comment(self):
+        self.assert_untouched_quiet("<!-- <bdi>x</bdi> -->")
+
+    def test_at_marker_inside_html_comment(self):
+        self.assert_untouched_quiet("<!-- @@ x @@ -->")
+
+    def test_unterminated_comment_is_left_alone(self):
+        self.assert_untouched_quiet("<!-- <bdi>x")
+
     def test_heading_is_processed(self):
         out, logs, count = reverse("# <bdi>x</bdi>")
         self.assertEqual(out, "# x")
         self.assertEqual(count, 0)
         self.assertEqual(logs, [])
+
+
+class TestBidiReverseLiteralIslands(unittest.TestCase):
+    """A literal island is text, so the wrappers around it still work."""
+
+    def test_wrapper_next_to_a_comment_is_removed(self):
+        out, logs, count = reverse("<!-- <bdi> --> text <bdi> x </bdi>")
+        self.assertEqual(out, "<!-- <bdi> --> text x")
+        self.assertEqual(count, 0)
+        self.assertEqual(logs, [])
+
+    def test_bdi_inside_inline_code_is_kept(self):
+        out, _, _ = reverse("text <bdi> `<bdi>` </bdi>")
+        self.assertEqual(out, "text `<bdi>`")
+
+    def test_comment_and_inline_code_on_one_line(self):
+        out, _, _ = reverse("<!-- a --> <bdi> `b` </bdi>")
+        self.assertEqual(out, "<!-- a --> `b`")
+
+    def test_comment_inside_a_wrapper_survives(self):
+        out, _, _ = reverse("<bdi> <!-- <bdi> --> </bdi>")
+        self.assertEqual(out, "<!-- <bdi> -->")
 
 
 class TestBidiRoundTrip(unittest.TestCase):

@@ -363,17 +363,19 @@ def _unwrap_at_markers(
     return "".join(output), warning_count
 
 
-INLINE_CODE_PLACEHOLDER = "\ue000INLINE_CODE_{:08d}\ue001"
+INLINE_CODE_PLACEHOLDER = "\ue000LITERAL_{:08d}\ue001"
 
 
-def _protect_inline_code(
+def _protect_literal_islands(
     line: str,
 ) -> tuple[str, list[str]]:
     """
-    Protect complete inline-code islands without splitting the line.
+    Protect complete literal islands without splitting the line.
 
-    BDI and @@ wrappers can therefore begin before inline code and end
-    after it.
+    Two kinds of island are literal text, not markup: an inline-code span and
+    an HTML comment. A wrapper may begin before them and end after them, and a
+    ``<bdi>`` written inside one is text the reader sees, so it must not be
+    unwrapped.
     """
     protected: list[str] = []
     output: list[str] = []
@@ -381,12 +383,32 @@ def _protect_inline_code(
     text_length = len(line)
 
     while position < text_length:
-        opening_start = line.find("`", position)
+        code_start = line.find("`", position)
+        comment_start = line.find("<!--", position)
 
-        if opening_start == -1:
+        if code_start == -1 and comment_start == -1:
             output.append(line[position:])
             break
 
+        if comment_start != -1 and (code_start == -1 or comment_start < code_start):
+            closing_start = line.find("-->", comment_start + 4)
+
+            if closing_start == -1:
+                # An unterminated comment still hides the rest of the line.
+                island_end = text_length
+            else:
+                island_end = closing_start + 3
+
+            output.append(line[position:comment_start])
+
+            index = len(protected)
+            protected.append(line[comment_start:island_end])
+            output.append(INLINE_CODE_PLACEHOLDER.format(index))
+
+            position = island_end
+            continue
+
+        opening_start = code_start
         opening_end = opening_start + 1
 
         while opening_end < text_length and line[opening_end] == "`":
@@ -413,11 +435,11 @@ def _protect_inline_code(
     return "".join(output), protected
 
 
-def _restore_inline_code(
+def _restore_literal_islands(
     line: str,
     protected: list[str],
 ) -> str:
-    """Restore inline-code islands after BDI processing."""
+    """Restore literal islands after BDI processing."""
     for index, original in enumerate(protected):
         placeholder = INLINE_CODE_PLACEHOLDER.format(index)
         line = line.replace(placeholder, original)
@@ -442,7 +464,7 @@ def _process_non_fenced_line(
         <bdi> text `code` text </bdi>
         @@ text `code` text @@
     """
-    protected_line, inline_code = _protect_inline_code(line)
+    protected_line, literal_islands = _protect_literal_islands(line)
 
     processed, bdi_warnings = _unwrap_bdi_elements(
         protected_line,
@@ -460,9 +482,9 @@ def _process_non_fenced_line(
         on_log=on_log,
     )
 
-    processed = _restore_inline_code(
+    processed = _restore_literal_islands(
         processed,
-        inline_code,
+        literal_islands,
     )
 
     return (
