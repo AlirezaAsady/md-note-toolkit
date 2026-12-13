@@ -173,9 +173,11 @@ wrapper, for example a table whose layout you want to leave alone:
 
 ```markdown
 <!-- rtl-off -->
-| Function | Result |
-| --- | --- |
+
+| Function  | Result            |
+| --------- | ----------------- |
 | GETDATE() | Current timestamp |
+
 <!-- /rtl-off -->
 ```
 
@@ -203,6 +205,69 @@ wrapper, for example a table whose layout you want to leave alone:
   inside names entered through that field.
 - These guard comments are an allowed exception to the raw-note "no HTML"
   rule. Do not replace them with hand-written direction wrappers.
+
+### 2.7 Space symbol
+
+| Marker | Becomes  | Intended meaning                                                         |
+| ------ | -------- | ------------------------------------------------------------------------ |
+| `␣`    | `&nbsp;` | a gap that survives rendering, or a gap that does not end a Persian word |
+
+- The character is U+2423 (OPEN BOX), written literally. One symbol is one
+  `&nbsp;`.
+- The color stage replaces it in the text between HTML tags only: a symbol
+  inside a tag attribute is left alone, and one inside `^^...^^` or `!!...!!`
+  ends up inside the generated span like the rest of the marked text.
+- **Not a word boundary.** The BDI stage splits words at U+0020 only, so
+  everything glued to a Persian word, including a run that contains the symbol
+  (or the `&nbsp;` it became, since the color stage runs first), counts as
+  Persian and is not isolated. `خروجی␣:` is one run owned by the
+  Persian side. A normal space is a boundary, so what follows is decided on its
+  own: in `خروجی : 42 rows` the word ends at the space, `: 42 rows` needs
+  isolation as one unit, and the colon lands on the wrong side.
+- **Scope is the seam.** Both facts above matter only when a Latin run follows
+  the Persian word. With Persian on both sides (`من : سلام`) the run is Persian
+  either way, nothing is isolated, and the normal space is the correct input;
+  the symbol there changes nothing except making the gap non-breaking.
+- The glue is not limited to a list of allowed characters: a Latin letter, a tag,
+  an entity and a bracket all count. What the tool does keep is the Persian
+  character range (`ARABIC_RE`) that decides whether a run is owned at all.
+- Never processed: fenced code, inline code, heading lines (2.4). In a fence or
+  an inline span the raw character reaches the render.
+- Not skipped: math and link targets. The color stage converts the symbol there
+  too, so the entity ends up inside the formula or the URL.
+- Escape: `&#x2423;` prints the symbol itself and is never converted.
+- Round trip: `reverse` turns `&nbsp;` back into `␣`, so a hand-written
+  `&nbsp;` returns as the symbol.
+- Switches: `SPACE_SYMBOL_ENABLED`, `SPACE_SYMBOL` and `SPACE_SYMBOL_HTML` in
+  `md_color_gui.py`; `SPACE_SYMBOL_CHAR`, `SPACE_SYMBOL_REPLACEMENT` and
+  `GLUED_TO_PERSIAN_TOKENS` in the `WEIGHT_TABLE` block of `md_autobidi.py`.
+
+### 2.8 Neutral at a Persian-Latin seam
+
+A neutral character (`:`, `-`, `(`, `)`, `=`, `/`, quotes) at a Persian-Latin
+seam has an owner, and the writer decides it before the tool runs. The tool has
+no rule for whose character it is; the one-deletion test and both placements of
+`␣` are in `STYLE` ("Where a Persian word ends"). This section records only the
+contract the tool implements.
+
+- Runs split at U+0020 only (2.7). A character with no normal space between it
+  and a Persian word belongs to that word, so it never becomes a separate
+  Latin run. `␣` and `&nbsp;` do not end the word.
+- Ownership is not isolation. A separator glued to the Persian side leaves the
+  Latin run, but a `<bdi>` appears only when that Latin run has an edge neutral
+  of its own: `collected 2 items :␣تعداد` gets no wrapper,
+  `-q (quiet) :␣فقط` does.
+- A paired closing bracket around Latin inside a unit that starts with a Latin
+  letter or digit is safe and gets no wrapper (`V3 -q (quiet)`). An empty pair
+  or an unmatched closer is an edge neutral and does (`V3 -q ()`,
+  `ISNULL a, b)`).
+- With Persian on both sides of the gap (`من : سلام`) there is no seam: the
+  normal space is correct and `␣` only makes the gap non-breaking.
+- A tag written inside inline code or an HTML comment is literal text. Those
+  islands are masked before the scan, so the tag is never read as markup and
+  never wrapped a second time.
+- Switches: `WEIGHT_TABLE`, `GLUED_TO_PERSIAN_TOKENS` and `ARABIC_RE` in
+  `md_autobidi.py`.
 
 ---
 
@@ -268,7 +333,7 @@ line so anyone can change it in place.
 3. **An empty `CSS_HREF` still emits `<link rel="stylesheet" href="">`** instead
    of meaning "no stylesheet". Set it to a real path, or delete the line after
    running.
-4. **The unclosed-tag scan only tracks ```` ``` ```` fences**, not `~~~~`. A line
+4. **The unclosed-tag scan only tracks ` ``` ` fences**, not `~~~~`. A line
    that looks like an HTML tag inside a tilde fence can be reported as unclosed.
    The color and reverse stages handle both fence styles correctly.
 5. **A stray `!^` with no opening marker** switches the rest of the file into raw
@@ -288,17 +353,17 @@ Nothing is healed silently. Check the warnings in the log as well as the
 output: an unclosed RTL skip guard remains an invisible comment, so its warning
 is the signal to repair the pair.
 
-| Situation                               | Result                                                              |
-| --------------------------------------- | ------------------------------------------------------------------- |
-| odd `^^` or `!!` on a line              | line left unchanged + warning with the line number                  |
-| unclosed, nested or empty `@@` pair     | line left unchanged + warning with the line number                  |
-| `@@` pair containing a `\|`             | line left unchanged + warning; it would cross a table cell          |
-| `@@` with no inner space                | reported once per line, left as literal text                        |
-| unclosed HTML tag                       | an **empty** closing tag written right after the open one + warning |
-| unclosed `^!` block                     | warning, file still written                                         |
+| Situation                               | Result                                                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------------------------- |
+| odd `^^` or `!!` on a line              | line left unchanged + warning with the line number                                          |
+| unclosed, nested or empty `@@` pair     | line left unchanged + warning with the line number                                          |
+| `@@` pair containing a `\|`             | line left unchanged + warning; it would cross a table cell                                  |
+| `@@` with no inner space                | reported once per line, left as literal text                                                |
+| unclosed HTML tag                       | an **empty** closing tag written right after the open one + warning                         |
+| unclosed `^!` block                     | warning, file still written                                                                 |
 | unclosed RTL skip guard                 | guard retained + `unclosed RTL skip sentinel` warning; following content processed normally |
-| invalid `RTL_PATTERN` or `HEAD_PATTERN` | warning, falls back to the default, run continues                   |
-| file already processed                  | `Already fixed. Nothing to do.` and no write                        |
+| invalid `RTL_PATTERN` or `HEAD_PATTERN` | warning, falls back to the default, run continues                                           |
+| file already processed                  | `Already fixed. Nothing to do.` and no write                                                |
 
 The empty-tag marker is intentional: searching the output for
 `<div[^>]*>\s*\n</div>` finds every place the tool had to compensate, which is
@@ -317,6 +382,7 @@ system:
 | notes are fully left-to-right              | leave `SMART_RTL = True` and point `RTL_PATTERN` at a range your text never contains, or run the color stage only and skip RTL                                 |
 | different fold markers                     | `FOLD_OPEN` and `FOLD_CLOSE` (GUI fields), plus `DETAILS_OPEN_RE` and `DETAILS_CLOSE` in `md_color_gui.py`                                                     |
 | different gloss alphabet                   | `FOOT_OPEN` in both `md_color_gui.py` and `md_reverse_gui.py`                                                                                                  |
+| a different space symbol                   | `SPACE_SYMBOL` and `SPACE_SYMBOL_HTML` in `md_color_gui.py`, plus `SPACE_SYMBOL_CHAR` and `SPACE_SYMBOL_REPLACEMENT` in `md_autobidi.py`                       |
 | different colors                           | `md.css`, plus `RULES` in `md_reverse_gui.py` so the round trip still closes                                                                                   |
 | different head line                        | `HEAD_PATTERN`                                                                                                                                                 |
 | your own summary text                      | `DEFAULT_SUMMARY` in both files, kept equal                                                                                                                    |

@@ -26,8 +26,9 @@ Length: no hard line cap (about 700 lines is fine). If a topic risks token or co
 
 - Main language: simple English (B2). Lists and tables may use keyword style. When the reasoning matters (because, so, unless, only if), write the connecting words instead of dropping them.
 - Persian is the support language: questions and exercise prompts, plus the two tools of "Persian support" - the footnote gloss and the Persian NOTE.
-- Never put Persian inside code. Code comments are English only (the script does not process code fences, so markers do not render there). Comments may carry footnote tokens.
-- Symbols allowed in prose and comments: ✅ ❌ ⚠️ → (example: `WHERE drops NULL rows → LEFT = INNER`).
+- Never put Persian inside code. Code comments are English only (the script does not process code fences, so markers do not render there). Comments may carry footnote tokens. This file quotes note text in its own examples (see Spacing), so a Persian phrase inside backticks here is a quotation, not note content.
+- Symbols allowed in prose: ✅ ❌ ⚠️ → (example: `WHERE drops NULL rows → LEFT = INNER`). Code comments sit inside code fences, so only these four symbols are allowed there.
+- `␣` (see Spacing) is allowed in a note except in code fences, inline code, headings, math and link targets, so never in code comments.
 - NEVER use the zero-width non-joiner (the Persian half-space, U+200C) anywhere in Persian text - it breaks heading anchor links. Write a normal space instead ("میشود" as one word, "فایل ها" with a normal space). Never output that character itself, not even as an example; describe it in words.
 - Digits are always ASCII 0-9, never Persian digits (U+06F0 to U+06F9) - they render wrong in some viewers and force a whole English paragraph into right-to-left. This holds inside Persian text too.
 
@@ -184,9 +185,10 @@ Every body line starts with `> `. The body may use `^^` and `!!` and may contain
 ## Tables
 
 - Use a table when comparing. A table is never explained on its own.
-- Most columns English → the whole table is English; mark hard cells with a footnote and explain below it.
-- Only one or two English columns (terms) and the rest Persian → a "Persian table", no footnotes.
-- RTL lock: if any cell contains code that breaks when right-aligned, the entire table MUST be English (explanations as footnotes or a Persian NOTE below).
+  The unit is the cell, not the table: write each cell in one language. A table may freely contain both Persian cells and English cells.
+  The only allowed mix inside a Persian cell is one English technical term or one single identifier in backticks. Anything longer goes in its own cell.
+  Footnotes: when an English term in a cell is not explained by its own row, put a footnote token after it and write the short Persian definition directly below the table. Numbering continues the footnote sequence of the current ## section.
+  RTL lock (overrides the rules above): if any cell contains code longer than a single identifier (operators, brackets, dots, spaces), every cell of that table, headers included, MUST be English. Persian explanations go only in footnotes or a plain Persian line below the table, never in a callout.
 
 ## Code blocks and comments
 
@@ -207,6 +209,63 @@ This is a preference, not a hard rule (code comments in English only is the hard
 - Never write `<bdi>` by hand in the raw note. A hand-written one with attributes is reported as _not mapped_ and left alone; the attribute-less form is what `reverse` maps back.
 - Tables normally stay inside `<div dir="rtl">` even when they carry this marker. Wrapping a cell is not a reason to pull a table out of its div.
 - When a block must explicitly avoid automatic RTL wrapping, put `<!-- rtl-off -->` and `<!-- /rtl-off -->` on separate lines around the whole block. These comments are allowed in raw notes and remain invisible in the render. Do not nest pairs; a missing close warns and leaves the following content subject to normal RTL processing. This bypasses only the RTL stage, not color or reverse; see `SPEC` section 2.6.
+
+### Where a Persian word ends
+
+A Persian word ends at the first normal space (U+0020), not at its last Persian letter. `␣` is not U+0020, so it does not end the word either. Everything glued to it belongs to it and is decided together with the word. This holds for any character: punctuation, a Latin letter, a tag, a bracket. The BDI stage splits words at that space, so a run that contains a Persian character is owned as a whole and nothing inside it is isolated.
+
+This question exists only at a Persian-Latin seam. When both sides of the gap are Persian (`من : سلام`), nothing is being decided: the normal space is correct and `␣` protects nothing, it only makes the gap non-breaking. Do not look for a reason to use the symbol in text that has no Latin in it.
+
+At a seam the decision belongs to the writer, because the tool cannot know whose character it is. The question is not "whose word comes next" but **"whose character is this?"**, and a neutral character has only two possible jobs:
+
+- **Part of the word or the expression.** Delete it and the English word changes, or the expression stops being an expression. It belongs to the Latin run; the normal space is correct.
+  - `-q` without the dash is `q`, a different flag.
+  - `x = y` without `=` is not an expression.
+  - `COUNT(*)`, `x::text`, `WHERE a = 1` - the brackets and the operators are the expression itself.
+- **A separator character.** Delete it and the English word is still exactly the same word, because its only job was to mark "label : definition" or "all, except this one". It belongs to the Persian phrase.
+  - `خروجی: 42 rows` without the colon is still `خروجی` and `42 rows`.
+  - `All - این مورد` without the dash is still `All` and the exception.
+
+The test is that one deletion, and it is the only test: **if the English word survives the deletion, the character was a separator.** The tool sees only the space symbol, so this test is how the writer decides where that symbol goes.
+
+A separator is glued to the Persian side with `␣`, on whichever side its Persian word sits. The character is owned by the word it is glued to, and that ownership is what puts it on the right edge in the render. Both directions are the same rule seen from two sides:
+
+- **Persian word on the LEFT** - `␣` before the character.
+  - ✅ `خروجی␣: 42 rows` - the colon separates the Persian label from its value, so it belongs to خروجی. `␣` keeps a readable gap and the colon stays owned by the Persian word. This is the preferred form.
+  - ✅ `خروجی: 42 rows` - glued. Also correct, but cramped.
+  - ❌ `خروجی : 42 rows` - the normal space ends the word, `: 42 rows` becomes one Latin unit, and the colon jumps to the far left of the value.
+- **Persian word on the RIGHT** - `␣` after the character.
+  - ✅ `collected 2 items :␣تعداد` - the colon introduces the Persian phrase, so it belongs to تعداد.
+  - ✅ `collected 2 items:تعداد` - glued. Also correct, but cramped.
+  - ❌ `collected 2 items : تعداد` - not glued, so the colon stays on the Latin side and the wrapper swallows it.
+- **Never glue a separator to the Latin word.** `collected 2 items: تعداد` claims the colon for `items`, so the wrapper grows to `collected 2 items:` and the colon lands on the wrong edge. A separator is owned by the Persian side, or it is not a separator.
+- **The Latin unit's character** - keep the normal space. This is the case the BDI stage exists for, so the space is correct and nothing needs fixing.
+  - ✅ `مسیر /etc/hosts` - the path is one Latin unit with a neutral at its edge, so it is isolated as a whole and the slashes stay in place.
+  - ❌ `مسیر␣/etc/hosts` - the symbol keeps the path on the Persian side, so it is never isolated and the slashes can flip.
+- Operators and punctuation of the expression itself never get the symbol: `x = y`, `WHERE a = 1`, `-q`. Do not reach for `␣` to stop their isolation; when the character is Latin, the isolation is the correct output. With no Persian word on either side there is no ownership at all: `A␣B` is one Latin run, exactly like `AB`.
+- Ownership is not isolation. A glued separator leaves the Latin run, but a wrapper appears only when the Latin part needs one by its own rule, which is an edge neutral: `collected 2 items :␣تعداد` gets no wrapper, `-q (quiet) :␣فقط` does, because of the dash at its edge.
+- The normal space stays the default for the Latin side, because it lets that side be isolated. `␣` holds the whole run on the Persian side, so a Latin word glued after it loses that isolation too.
+
+## Spacing
+
+`␣` (U+2423, OPEN BOX) has two jobs and no third one. The tool turns each symbol into `&nbsp;`.
+
+**A gap that must survive rendering.** HTML collapses any run of normal spaces into one, so a width you see in the raw note is not the width the reader gets.
+
+- One symbol per space: `name␣␣␣value` shows three spaces, `name   value` shows one.
+- Only where the width carries meaning - a value aligned under another, a padded cell, a gap that a normal space would collapse. Never as decoration.
+- Four normal spaces at the start of a line make an indented code block; `␣` never does.
+
+**A gap between a separator and the Persian word that owns it, at a Persian-Latin seam.** `خروجی␣: 42 rows` keeps the colon on the Persian side; a normal space would end the word and the colon would be decided alone. The gap sits on whichever side the Persian word is: before the character (`خروجی␣:`) or after it (`:␣تعداد`). With Persian on both sides (`من : سلام`) the normal space is already right and this job does not apply. The separator test is under Bidi, in "Where a Persian word ends".
+
+In both jobs:
+
+- Never in a heading: the entity becomes part of the heading text and the TOC anchor breaks.
+- Never in code: a fence and an inline span keep the raw character, so the reader sees the box glyph instead of a space.
+- Never in math or in a link target: the color stage does not skip them, so the entity lands inside the formula or the URL.
+- `␣` is not a token boundary: a footnote token still needs a normal space on both sides, or it is not colored.
+- Escape: `&#x2423;` prints the symbol itself. Like the RTL guard comments, this entity is an allowed piece of HTML in a raw note.
+- The examples in this file show raw note text, so they put Persian and `␣` inside backticks. The code rules above apply to notes, not to this file.
 
 ## Headings
 
@@ -355,6 +414,8 @@ A note does not contain exercises by default. Practice belongs in a separate exe
 - `<bdi>` and `<bdo>` by hand (use the `@@ x @@` direction marker).
 - Markers inside headings, code fences, inline code or math; markers used as ordinary text.
 - U+200C anywhere; Persian digits.
+- `␣` in a heading, a code fence, inline code, math or a link target.
+- `␣` at a gap with Persian on both sides, unless that gap is there for width.
 - Persian inside code.
 
 ## Roadmap and skill-tree charts
@@ -438,3 +499,4 @@ The formula and its legend carry no mark and the sentence below carries one, so 
 - If the note was hand-colored and had to be reprocessed, did you follow "Hand-colored notes" (git comparison or a temporary list) before and after?
 - Is every question line Persian unless it is self-evident, and is there no `*italic*` anywhere?
 - Hard rules: no U+200C, ASCII digits, a space before and after every footnote token, definition lines start with the token, no Persian inside code, no markers in headings, code or math, headings follow the formula and canonical names, TOC anchors match.
+- Is every `␣` doing one of its two jobs, and at every Persian-Latin seam is a separator glued to its Persian word, before the character or after it?
