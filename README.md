@@ -186,6 +186,11 @@ Full grammar, the generated HTML and the round-trip rules: [`docs/SPEC.md`](docs
 
 ### Auto-BDI
 
+This section is for processors that can render `<bdi>`; GitHub cannot.
+
+<details>
+<summary>Explanation and example</summary>
+
 English runs left to right and Persian right to left. When both sit inside a
 right-to-left block, the browser places neutral characters (such as `:` and `-`)
 by the direction of the block, not by the word they belong to. That is exactly
@@ -197,15 +202,7 @@ case, inside a right-to-left block, `-` falls to the right and the unit `-v`
 splits apart. On the same line, `:` is a separator that must stay with the
 Persian and must not land after the Latin unit.
 
-<div dir="rtl">
-
-| Case                           | Raw text            | Processed text                        | Observable result                   |
-| ------------------------------ | ------------------- | ------------------------------------- | ----------------------------------- |
-| **Normal**                     | `-v :یعنی verbose`  | `-v :یعنی verbose`                    | -v :یعنی verbose                    |
-| **Correct**                    | `-v :یعنی verbose`  | `<bdi> -v </bdi> :یعنی verbose`       | <bdi> -v </bdi> :یعنی verbose       |
-| **Correct with the glue mark** | `-v :␣یعنی verbose` | `<bdi> -v </bdi> :&nbsp;یعنی verbose` | <bdi> -v </bdi> :&nbsp;یعنی verbose |
-
-</div>
+<img src="examples/img/autobidi-seam.webp" width="620" alt="Three cases - normal, correct, and correct with the glue mark - rendered by a processor that applies bdi">
 
 Under the rule, only a normal space (U+0020) ends a Persian word; any other
 character written directly against it belongs to the Persian side. If that
@@ -213,6 +210,8 @@ character also needs a visible gap while still counting as Persian, glue it to
 Persian with the `␣` marker. The marker itself is part of the rule: the color
 stage turns it into `&nbsp;`, and because that is not a normal space it does not
 end the Persian word, so the colon stays with it.
+
+</details>
 
 This pass runs in the RTL window through the "Auto-BDI بعد از راست چین" option,
 which is on by default and can be switched off. The rules and edge cases are in

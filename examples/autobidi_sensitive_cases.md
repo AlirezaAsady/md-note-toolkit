@@ -47,40 +47,9 @@
 
 </div>
 
-<div dir="rtl">
+<img src="img/autobidi-cases-top.webp" width="620" alt="بخش بالای جدول مواردی که auto-BDI می پوشاند یا دست نخورده می گذارد">
 
-ستون راست <bdi> `<bdi>` </bdi> می گیرد، ستون چپ دست نخورده می ماند.
-
-</div>
-
-<div dir="rtl">
-
-| <bdi> `<bdi>` </bdi> می گیرد                | دست نخورده می ماند                  |
-| ------------------------------------------- | ----------------------------------- |
-| <bdi> `GETDATE()` </bdi>                    | `::`                                |
-| <bdi> `now()` </bdi>                        | `--`                                |
-| <bdi> `COUNT(*)` </bdi>                     | `+`                                 |
-| <bdi> `func(_)` </bdi>                      | `;`                                 |
-| <bdi> `CROSS APPLY (...)` </bdi>            | `()[]`                              |
-| <bdi> `CROSS JOIN LATERAL (...)` </bdi>     | `time (t)`                          |
-| <bdi> `SELECT TOP (1) ...` </bdi>           | `func(x)`                           |
-| <bdi> `LIKE '%SQL%'` </bdi>                 | `'a' + 'b'`                         |
-| <bdi> `ILIKE '%sql%'` </bdi>                | `upsert: DO NOTHING`                |
-| <bdi> `\c pg_course` </bdi>                 | `a = true value`                    |
-| `__init__`                                  | `SELECT DISTINCT ON (x) ... FROM t` |
-| <bdi> `__init` </bdi>                       | `ROW_NUMBER() + CTE + WHERE rn = 1` |
-| <bdi> `init__` </bdi>                       | `INSERT ... ON CONFLICT`            |
-| <bdi> `= true` </bdi>                       | `x::text`                           |
-| <bdi> `= true value` </bdi>                 | `AttributeError`                    |
-| <bdi> `upsert:` </bdi>                      | `is_published`                      |
-| <bdi> `SELECT DISTINCT ON (x) ...` </bdi>   | `COUNT(*) FILTER (WHERE ...)`       |
-| <bdi> `(WHERE ()) FILTER` </bdi>            | `COUNT(*) FILTER (WHERE ())`        |
-| <bdi> `(WHERE ()) + (WHERE ())` </bdi>      | `CAST(x AS VARCHAR(20))`            |
-| <bdi> `(WHERE ()) FILTER (WHERE ())` </bdi> | `DO UPDATE SET x = EXCLUDED.x`      |
-| <bdi> `ISNULL a, b)` </bdi>                 | `ISNULL(a, b`                       |
-| <bdi> `func([value)` </bdi>                 | `ISNULL(a, b)`                      |
-
-</div>
+<img src="img/autobidi-cases-bottom.webp" width="620" alt="بخش پایین جدول مواردی که auto-BDI می پوشاند یا دست نخورده می گذارد">
 
 <div dir="rtl">
 
@@ -125,20 +94,7 @@ bdi تصمیم جداست و به چسبیدن ربطی ندارد: فقط وق�
 
 </div>
 
-<div dir="rtl">
-
-| خط                             | کاراکتر                  | کاراکتر کجا می ماند            |
-| ------------------------------ | ------------------------ | ------------------------------ |
-| <bdi> `-q` </bdi>              | جزءِ عبارت               | با لاتین                       |
-| `x = y`                        | عملگر                    | با لاتین                       |
-| `نتیجه␣: A`                    | جداکننده، فارسی چپ       | با فارسی                       |
-| `A :␣نتیجه`                    | جداکننده، فارسی راست     | با فارسی                       |
-| <bdi> `نتیجه : A` </bdi>       | جداکننده، فاصله معمولی   | با لاتین، و به لبه راست می رود |
-| `All -␣این مورد`               | جداکننده، فارسی راست     | با فارسی                       |
-| `collected 2 items:␣فقط`       | جداکننده، چسبیده به کلمه | با کلمه لاتین                  |
-| <bdi> `مسیر /etc/hosts` </bdi> | مال مسیر لاتین           | با مسیر                        |
-
-</div>
+<img src="img/autobidi-seam-cases.webp" width="620" alt="جدول درز فارسی-لاتین: محل ماندن کاراکتر خنثی با فاصله معمولی و نشانگر چسبندگی">
 
 <div dir="rtl">
 
