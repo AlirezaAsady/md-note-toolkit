@@ -9,8 +9,8 @@ styled, right-to-left note with one click - or back again.
 
 Python standard library only, no pip install.
 
-| raw file - what you or an AI writes | styled note - what you read |
-|---|---|
+| raw file - what you or an AI writes                                                                                         | styled note - what you read                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | <img src="examples/img/section2-before.webp" width="420" alt="A note section written as plain Markdown with small markers"> | <img src="examples/img/section2-after.webp" width="420" alt="The same section rendered with colors, gloss tokens and right-to-left text"> |
 
 - **A clean raw file:** plain Markdown plus tiny markers, easy to read, diff and hand to an AI.
@@ -112,6 +112,7 @@ Notepad first if you prefer. No window opens at all? Python is not on `PATH`.
    5   Reverse      HTML -> markers again
    6   Stylesheet   set the CSS path in md_color_gui.py
    7   Shortcut     put this menu on the Windows desktop
+   8   Clip note    save the clipboard, process it, open the result
    0   Exit
  ===========================================
 ```
@@ -146,12 +147,12 @@ That is the whole workflow: the AI writes markers, one window styles them, Rever
 
 ## The problem
 
-| Missing in Markdown | What people do instead | Cost |
-|---|---|---|
-| per-block text direction | hand-written `<div dir="rtl">` | raw file becomes unreadable |
-| colored emphasis | `<span style="...">` | inline styles, unmaintainable |
-| collapsible sections | `<details>` + `<summary>` | 5 lines instead of 2 |
-| second-language glosses | inline translation | layout breaks, tokens explode |
+| Missing in Markdown      | What people do instead         | Cost                          |
+| ------------------------ | ------------------------------ | ----------------------------- |
+| per-block text direction | hand-written `<div dir="rtl">` | raw file becomes unreadable   |
+| colored emphasis         | `<span style="...">`           | inline styles, unmaintainable |
+| collapsible sections     | `<details>` + `<summary>`      | 5 lines instead of 2          |
+| second-language glosses  | inline translation             | layout breaks, tokens explode |
 
 Persian, Arabic and Hebrew writers, and anyone taking bilingual notes, hit all four. This
 toolkit keeps plain Markdown plus a few markers and generates the HTML.
@@ -161,13 +162,13 @@ toolkit keeps plain Markdown plus a few markers and generates the HTML.
 
 ## How it works
 
-| Marker | Becomes | Use for |
-|---|---|---|
-| `^^text^^` | red span | warnings, errors, differences |
-| `!!text!!` | highlighted span | key terms, definitions |
-| `^!` ... `!^` | collapsible block | exercise answers, optional depth |
-| `¹ word` | colored gloss token | short translation of a hard phrase |
-| ```` ``` ```` | left untouched | fenced code is never processed |
+| Marker        | Becomes             | Use for                            |
+| ------------- | ------------------- | ---------------------------------- |
+| `^^text^^`    | red span            | warnings, errors, differences      |
+| `!!text!!`    | highlighted span    | key terms, definitions             |
+| `^!` ... `!^` | collapsible block   | exercise answers, optional depth   |
+| `¹ word`      | colored gloss token | short translation of a hard phrase |
+| ` ``` `       | left untouched      | fenced code is never processed     |
 
 - `^^` and `!!` open and close on one line, never nest, never go in headings or code.
 - Use 2-3 of them per ~20 lines at most, or they stop meaning anything.
@@ -183,6 +184,40 @@ raw notes (markers)  --color-->  HTML spans + details  --rtl-->  styled RTL note
 
 Full grammar, the generated HTML and the round-trip rules: [`docs/SPEC.md`](docs/SPEC.md).
 
+### Auto-BDI
+
+English runs left to right and Persian right to left. When both sit inside a
+right-to-left block, the browser places neutral characters (such as `:` and `-`)
+by the direction of the block, not by the word they belong to. That is exactly
+where the problem starts: when such a character belongs to the English word, it
+is pulled away from that word and moves to the other side.
+
+Example: `-v` is a Latin unit that starts with a neutral dash. In the normal
+case, inside a right-to-left block, `-` falls to the right and the unit `-v`
+splits apart. On the same line, `:` is a separator that must stay with the
+Persian and must not land after the Latin unit.
+
+<div dir="rtl">
+
+| Case                           | Raw text            | Processed text                        | Observable result                   |
+| ------------------------------ | ------------------- | ------------------------------------- | ----------------------------------- |
+| **Normal**                     | `-v :یعنی verbose`  | `-v :یعنی verbose`                    | -v :یعنی verbose                    |
+| **Correct**                    | `-v :یعنی verbose`  | `<bdi> -v </bdi> :یعنی verbose`       | <bdi> -v </bdi> :یعنی verbose       |
+| **Correct with the glue mark** | `-v :␣یعنی verbose` | `<bdi> -v </bdi> :&nbsp;یعنی verbose` | <bdi> -v </bdi> :&nbsp;یعنی verbose |
+
+</div>
+
+Under the rule, only a normal space (U+0020) ends a Persian word; any other
+character written directly against it belongs to the Persian side. If that
+character also needs a visible gap while still counting as Persian, glue it to
+Persian with the `␣` marker. The marker itself is part of the rule: the color
+stage turns it into `&nbsp;`, and because that is not a normal space it does not
+end the Persian word, so the colon stays with it.
+
+This pass runs in the RTL window through the "Auto-BDI بعد از راست چین" option,
+which is on by default and can be switched off. The rules and edge cases are in
+[`examples/autobidi_sensitive_cases.md`](examples/autobidi_sensitive_cases.md).
+
 ## Example gallery
 
 The pair at the top is section 2 of [`examples/before.md`](examples/before.md)
@@ -192,8 +227,8 @@ stylesheet, so all images are local renders.
 <details>
 <summary>Section 3, and what a fold looks like</summary>
 
-| before | after |
-|---|---|
+| before                                                                                   | after                                                                                                                             |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | <img src="examples/img/section3-before.webp" width="420" alt="Section 3 as raw markers"> | <img src="examples/img/section3-after.webp" width="420" alt="Section 3 rendered with a red warning span and a collapsible block"> |
 
 </details>
@@ -210,7 +245,7 @@ editable. To recolor every note at once, edit [`md.css`](md.css) instead:
 
 ```css
 .r {
-  color: #c00000;            /* ^^text^^, was #ff0000 */
+  color: #c00000; /* ^^text^^, was #ff0000 */
 }
 .hy {
   background-color: #ffe08a; /* !!text!!, was #ffff00 */
@@ -225,13 +260,13 @@ The scripts never read your style; [`docs/MY_STYLE.md`](docs/MY_STYLE.md) tells 
 Its defaults: simple English (B2) explanations; Persian for questions, exercises, hard
 points and `¹` glosses; fixed section names; at most 2-3 colored markers per section.
 
-| I want... | Tell the AI... |
-|---|---|
-| more Persian paragraphs, English only for terms | "Write explanations in Persian. Keep technical terms and code comments in English." |
-| another language pair or level | "Replace Persian with Arabic and B2 with C1." |
-| less color, no glosses, other section names | "At most 1 marker per section." / "Do not use gloss tokens." / "Rename the sections to ..." |
-| another right-to-left script | nothing - edit `RTL_PATTERN` in `md_rtl_advance_gui.py` (one constant, also a field in the RTL window) |
-| a left-to-right language | nothing - choose **Color** instead of **Color + RTL** and keep colors, folds and glosses |
+| I want...                                       | Tell the AI...                                                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| more Persian paragraphs, English only for terms | "Write explanations in Persian. Keep technical terms and code comments in English."                    |
+| another language pair or level                  | "Replace Persian with Arabic and B2 with C1."                                                          |
+| less color, no glosses, other section names     | "At most 1 marker per section." / "Do not use gloss tokens." / "Rename the sections to ..."            |
+| another right-to-left script                    | nothing - edit `RTL_PATTERN` in `md_rtl_advance_gui.py` (one constant, also a field in the RTL window) |
+| a left-to-right language                        | nothing - choose **Color** instead of **Color + RTL** and keep colors, folds and glosses               |
 
 To change it: copy `docs/MY_STYLE.md`, edit the lines under `## Language` (or ask any AI
 to rewrite them), then send your copy plus `docs/SPEC.md` with every note request. The
@@ -242,21 +277,21 @@ marker syntax is fixed. The style rules are free.
 **The comparison that matters is not raw markers versus rendered HTML. It is the same AI
 writing the same note twice.**
 
-| the same note, written twice | with the rules attached | without them |
-|---|---|---|
-| what the AI types | `^^x^^`, `!!x!!`, `^!` … `!^`, `¹`, `$a^2+b^2$` | `<span class="f1 fm">x</span>`, `<div dir="rtl">`, `<details>` + `<summary>`, plus a `<style>` block defining those classes |
-| what you keep and re-read | that marker file | that HTML file |
-| what breaks | nothing - the tool opens and closes every tag | unclosed tags, silently lost RTL |
+| the same note, written twice | with the rules attached                         | without them                                                                                                                |
+| ---------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| what the AI types            | `^^x^^`, `!!x!!`, `^!` … `!^`, `¹`, `$a^2+b^2$` | `<span class="f1 fm">x</span>`, `<div dir="rtl">`, `<details>` + `<summary>`, plus a `<style>` block defining those classes |
+| what you keep and re-read    | that marker file                                | that HTML file                                                                                                              |
+| what breaks                  | nothing - the tool opens and closes every tag   | unclosed tags, silently lost RTL                                                                                            |
 
 The rules do the saving; the toolkit only makes them cheap to keep. Without them the AI
 still writes the HTML, and that HTML is the file you re-read in every later session.
 Measured on a prose-heavy note the author wrote that way, before this toolkit existed:
 
-| | characters |
-|---|---|
-| what the AI typed by hand | 27233 |
-| of that, HTML markup instead of content | 12004 (44.1%) |
-| the same note written with markers | 16517 |
+|                                           | characters    |
+| ----------------------------------------- | ------------- |
+| what the AI typed by hand                 | 27233         |
+| of that, HTML markup instead of content   | 12004 (44.1%) |
+| the same note written with markers        | 16517         |
 | saved, on this write and on every re-read | 10716 (39.3%) |
 
 **Which end of that range you are on is your note's shape, not the toolkit's.** A folder
@@ -265,9 +300,9 @@ tables are 48% of those files and are byte-identical in both forms, so almost no
 them can be saved. The 39.3% note is not the ceiling either - the more color, folds,
 glosses and formula spans a note carries, the more it saves.
 
-**The rules are the fixed cost.** `docs/SPEC.md` is about 10,000 characters and
-`docs/MY_STYLE.md` about 24,000. The AI needs both before it writes one marker, so for a
-note of 3,000 characters the rules cost more than ten times the note every time you attach
+**The rules are the fixed cost.** `docs/SPEC.md` is about 22,000 characters and
+`docs/MY_STYLE.md` about 44,000. The AI needs both before it writes one marker, so for a
+note of 3,000 characters the rules cost more than twenty times the note every time you attach
 them. Putting them in your editor's project instructions or system prompt stops the
 pasting and stops them drifting out of date; it does not stop them being sent. What the
 markers save is the note itself, and that saving repeats on every later session.
@@ -297,14 +332,14 @@ Four mechanisms, biggest first:
 Each row is the same formatting written both ways. The text you wrote is not in these
 numbers - only the markup around it.
 
-| as a marker | chars | as hand-written HTML | chars | saved each time |
-|---|---|---|---|---|
-| `!!term!!` | 8 | `<span class="hy">term</span>` | 28 | 20 |
-| `$a^2+b^2$` | 9 | `<span class="f1 fm">a^2+b^2</span>` | 34 | 25 |
-| `¹` | 1 | `<span class="p s22">¹</span>` | 28 | 27 |
-| `^! Title` + `!^` | 11 | `<details dir="rtl">` + `<summary>` + `<div dir="ltr">` + 2 closes | 78 | 67 |
-| nothing | 0 | `<div dir="rtl">` … `</div>` around a block | 23 | 23 |
-| nothing | 0 | a `<style>` block defining the classes | 2820 | 2780 once |
+| as a marker       | chars | as hand-written HTML                                               | chars | saved each time |
+| ----------------- | ----- | ------------------------------------------------------------------ | ----- | --------------- |
+| `!!term!!`        | 8     | `<span class="hy">term</span>`                                     | 28    | 20              |
+| `$a^2+b^2$`       | 9     | `<span class="f1 fm">a^2+b^2</span>`                               | 34    | 25              |
+| `¹`               | 1     | `<span class="p s22">¹</span>`                                     | 28    | 27              |
+| `^! Title` + `!^` | 11    | `<details dir="rtl">` + `<summary>` + `<div dir="ltr">` + 2 closes | 78    | 67              |
+| nothing           | 0     | `<div dir="rtl">` … `</div>` around a block                        | 23    | 23              |
+| nothing           | 0     | a `<style>` block defining the classes                             | 2820  | 2780 once       |
 
 `$a^2+b^2$` is the only row that is not a toolkit marker. `docs/MY_STYLE.md` allows KaTeX
 math and the scripts pass it through untouched; the HTML column is what the AI typed for
@@ -330,10 +365,10 @@ the hand-written one.
 The other comparison, the viewer's side of it, measured on
 [`examples/before.md`](examples/before.md):
 
-| | characters | lines |
-|---|---|---|
-| raw markers - what the AI writes and re-reads | 3086 | 87 |
-| rendered output - what the viewer shows | 4229 | 170 |
+|                                               | characters | lines |
+| --------------------------------------------- | ---------- | ----- |
+| raw markers - what the AI writes and re-reads | 3086       | 87    |
+| rendered output - what the viewer shows       | 4229       | 170   |
 
 The raw file is 1143 characters smaller, about 27 percent (stylesheet line excluded).
 `examples/measure.py` counts characters and runs no tokenizer - the "about 285 tokens" it
@@ -416,36 +451,36 @@ these constants. An empty value means the feature is off.
 
 **Color - `md_color_gui.py`**
 
-| Constant | Default | In the window | What it changes |
-|---|---|---|---|
-| `CSS_HREF` | `md.css` next to the script | - | stylesheet linked on line 1. Must be absolute: a viewer resolves it relative to the note. Menu option 6 rewrites it |
-| `FOOT_ENABLED` | `True` | Color footnotes | off: `¹` tokens stay plain text |
-| `FOOT_INLINE_CLASS` | `"p s22"` | - | classes of a token inside a sentence (purple) |
-| `FOOT_DEF_CLASS` | `"g s22"` | - | classes of a token in column 0 (green) |
-| `FOOT_OPEN` | `¹²³⁴⁵⁶⁷⁸⁹⁰` | - | characters that start a token; keep equal in `md_reverse_gui.py` |
-| `DEFAULT_SUMMARY` | a Persian label | - | title of a fold with no title; keep equal in `md_reverse_gui.py` |
-| `REPLACE_ORIGINAL` | `True` | Replace original | on: rewrite in place, old copy to the Recycle Bin. Off: write `notes.out.md` |
-| `OUT_SUFFIX` | `".out.md"` | - | name of the new file when replace is off |
+| Constant            | Default                     | In the window    | What it changes                                                                                                     |
+| ------------------- | --------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `CSS_HREF`          | `md.css` next to the script | -                | stylesheet linked on line 1. Must be absolute: a viewer resolves it relative to the note. Menu option 6 rewrites it |
+| `FOOT_ENABLED`      | `True`                      | Color footnotes  | off: `¹` tokens stay plain text                                                                                     |
+| `FOOT_INLINE_CLASS` | `"p s22"`                   | -                | classes of a token inside a sentence (purple)                                                                       |
+| `FOOT_DEF_CLASS`    | `"g s22"`                   | -                | classes of a token in column 0 (green)                                                                              |
+| `FOOT_OPEN`         | `¹²³⁴⁵⁶⁷⁸⁹⁰`                | -                | characters that start a token; keep equal in `md_reverse_gui.py`                                                    |
+| `DEFAULT_SUMMARY`   | a Persian label             | -                | title of a fold with no title; keep equal in `md_reverse_gui.py`                                                    |
+| `REPLACE_ORIGINAL`  | `True`                      | Replace original | on: rewrite in place, old copy to the Recycle Bin. Off: write `notes.out.md`                                        |
+| `OUT_SUFFIX`        | `".out.md"`                 | -                | name of the new file when replace is off                                                                            |
 
 Headings and fenced code are always skipped. An existing `<span>` around a
 token is left alone, so running twice is safe.
 
 **RTL - `md_rtl_advance_gui.py`**
 
-| Constant | Default | In the window | What it changes |
-|---|---|---|---|
-| `SMART_RTL` | `True` | checkbox | on: wrap only blocks that contain RTL text. Off: wrap every block |
-| `RTL_PATTERN` | Hebrew + all Arabic blocks | field | which characters count as RTL. Never add Latin or CJK. `RTL_RE` is compiled from it |
-| `HEADING_LEVELS` | `"1-6"` | field | heading levels always wrapped: `2-6`, `1,3-4`. Leading `^` or `-` means never |
-| `HANDLE_HTML` | `True` | checkbox | copy hand-written HTML blocks unchanged and report unclosed tags |
-| `AUTOCLOSE_HTML` | `True` | checkbox | after an unclosed tag, write an empty, greppable close tag |
-| `HTML_TAGS` | `details, pre, table, div, script, style` | - | block tags that pass through unwrapped |
-| `FOLD_OPEN`, `FOLD_CLOSE` | `^!`, `!^` | fields | fold marker lines, never wrapped |
-| `FOLD_BODY` | `True` | checkbox | on: RTL groups inside a fold body get their own wrapper; code fences and the summary line stay raw. Off: the whole fold passes through raw |
-| `RTL_SKIP` | `[("<!-- rtl-off -->", "<!-- /rtl-off -->")]` | advanced field | closed pairs bypass RTL wrapping; `[]` disables it |
-| `HEAD_PATTERN` | the stylesheet `<link>` | field | first line kept outside every wrapper |
-| `REPLACE_ORIGINAL` | `True` | checkbox | as above; off writes `notes.rtl.md` |
-| `OUT_SUFFIX` | `".rtl.md"` | - | name of the new file when replace is off |
+| Constant                  | Default                                       | In the window  | What it changes                                                                                                                            |
+| ------------------------- | --------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SMART_RTL`               | `True`                                        | checkbox       | on: wrap only blocks that contain RTL text. Off: wrap every block                                                                          |
+| `RTL_PATTERN`             | Hebrew + all Arabic blocks                    | field          | which characters count as RTL. Never add Latin or CJK. `RTL_RE` is compiled from it                                                        |
+| `HEADING_LEVELS`          | `"1-6"`                                       | field          | heading levels always wrapped: `2-6`, `1,3-4`. Leading `^` or `-` means never                                                              |
+| `HANDLE_HTML`             | `True`                                        | checkbox       | copy hand-written HTML blocks unchanged and report unclosed tags                                                                           |
+| `AUTOCLOSE_HTML`          | `True`                                        | checkbox       | after an unclosed tag, write an empty, greppable close tag                                                                                 |
+| `HTML_TAGS`               | `details, pre, table, div, script, style`     | -              | block tags that pass through unwrapped                                                                                                     |
+| `FOLD_OPEN`, `FOLD_CLOSE` | `^!`, `!^`                                    | fields         | fold marker lines, never wrapped                                                                                                           |
+| `FOLD_BODY`               | `True`                                        | checkbox       | on: RTL groups inside a fold body get their own wrapper; code fences and the summary line stay raw. Off: the whole fold passes through raw |
+| `RTL_SKIP`                | `[("<!-- rtl-off -->", "<!-- /rtl-off -->")]` | advanced field | closed pairs bypass RTL wrapping; `[]` disables it                                                                                         |
+| `HEAD_PATTERN`            | the stylesheet `<link>`                       | field          | first line kept outside every wrapper                                                                                                      |
+| `REPLACE_ORIGINAL`        | `True`                                        | checkbox       | as above; off writes `notes.rtl.md`                                                                                                        |
+| `OUT_SUFFIX`              | `".rtl.md"`                                   | -              | name of the new file when replace is off                                                                                                   |
 
 Blocks are split on blank lines, so a table or a list is never cut in half.
 
@@ -460,26 +495,26 @@ See [`docs/SPEC.md`](docs/SPEC.md) section 2.6.
 
 **Reverse - `md_reverse_gui.py`**
 
-| Constant | Default | In the window | What it changes |
-|---|---|---|---|
-| `REVERSE_COLOR` | `True` | Color (spans, ^! blocks) | spans and folds back to markers |
-| `RULES` | `"h=!!, *=^^"` | Rules | class to marker; first match wins, `*` is the fallback |
-| `REMOVE_RTL` | `True` | RTL wrappers (all) | strip every `<div dir="rtl">` |
-| `HEADINGS_ONLY` | `False` | RTL around headings only | keep prose wrappers, remove heading ones |
-| `HEADING_LEVELS` | `"1-6"` | levels box | which levels count for the option above |
-| `REMOVE_LINK` | `True` | Remove first-line `<link>` | drop the stylesheet line |
-| `FOOT_CLASSES` | `("p", "g")` | - | span classes that are gloss tokens |
-| `FOOT_OPEN`, `DEFAULT_SUMMARY` | as in Color | - | must match `md_color_gui.py` |
+| Constant                       | Default        | In the window              | What it changes                                        |
+| ------------------------------ | -------------- | -------------------------- | ------------------------------------------------------ |
+| `REVERSE_COLOR`                | `True`         | Color (spans, ^! blocks)   | spans and folds back to markers                        |
+| `RULES`                        | `"h=!!, *=^^"` | Rules                      | class to marker; first match wins, `*` is the fallback |
+| `REMOVE_RTL`                   | `True`         | RTL wrappers (all)         | strip every `<div dir="rtl">`                          |
+| `HEADINGS_ONLY`                | `False`        | RTL around headings only   | keep prose wrappers, remove heading ones               |
+| `HEADING_LEVELS`               | `"1-6"`        | levels box                 | which levels count for the option above                |
+| `REMOVE_LINK`                  | `True`         | Remove first-line `<link>` | drop the stylesheet line                               |
+| `FOOT_CLASSES`                 | `("p", "g")`   | -                          | span classes that are gloss tokens                     |
+| `FOOT_OPEN`, `DEFAULT_SUMMARY` | as in Color    | -                          | must match `md_color_gui.py`                           |
 
 Replace original starts unticked here; the new file is `notes.raw.md`.
 
 **Batch - `md_batch.py`, `md_batch_gui.py`**
 
-| Constant | Default | In the window | What it changes |
-|---|---|---|---|
-| `DEFAULT_MODE` | `"forward"` | Operation | which mode starts selected; `forward` is shown as Color + RTL |
-| `NEW_FILE` | `False` | Write to new file | keep the input, write `.raw.md` / `.out.md` / `.rtl.md`. Refused for `forward` and when an output would overwrite an input |
-| `WINDOW_SIZE` | `"1000x720"` | - | start size of the batch window |
+| Constant       | Default      | In the window     | What it changes                                                                                                            |
+| -------------- | ------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `DEFAULT_MODE` | `"forward"`  | Operation         | which mode starts selected; `forward` is shown as Color + RTL                                                              |
+| `NEW_FILE`     | `False`      | Write to new file | keep the input, write `.raw.md` / `.out.md` / `.rtl.md`. Refused for `forward` and when an output would overwrite an input |
+| `WINDOW_SIZE`  | `"1000x720"` | -                 | start size of the batch window                                                                                             |
 
 Batch uses the constants of the three scripts, not the checkboxes of an open
 window. Importing any module opens nothing.

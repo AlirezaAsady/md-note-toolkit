@@ -19,6 +19,7 @@ echo    4   Color + RTL  opens both of the above
 echo    5   Reverse      HTML -^> markers again
 echo    6   Stylesheet   set the CSS path in md_color_gui.py
 echo    7   Shortcut     put this menu on the Windows desktop
+echo    8   Clip note    save the clipboard, process it, open the result
 echo    0   Exit
 echo  ===========================================
 echo.
@@ -34,6 +35,7 @@ if "%N%"=="4" (
     start "" pythonw "%DIR%md_rtl_advance_gui.py"
 )
 if "%N%"=="5" start "" pythonw "%DIR%md_reverse_gui.py"
+if "%N%"=="8" start "" pythonw "%DIR%md_clip_save_gui.py"
 
 rem 6 and 7 print, so they use python, not pythonw, and wait for a key.
 if "%N%"=="6" (
