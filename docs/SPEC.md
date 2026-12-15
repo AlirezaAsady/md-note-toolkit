@@ -231,12 +231,13 @@ when the Latin run has an edge neutral of its own. A paired closing bracket
 around a Latin unit that starts with a Latin letter or digit is not an edge
 neutral; an empty pair or an unmatched closer is.
 
-On a line containing Persian, a colon next to a normal space or a Persian
-character is transparent: it is excluded from the wrapper candidate, so a
-Persian label and its Latin value stay unwrapped. A colon inside a Latin token
-(`12:30`, `x::text`) or on a Latin-only line (`UPSERT:`) keeps the ordinary
-weight-0 edge rule. A dot never adds weight (`_normalize_dot_weights` removes
-it before the weight sum). The one-deletion test is in `STYLE`.
+On a line containing Persian, a colon or an arrow (`→`, `←`) next to a normal
+space or a Persian character is transparent: it is excluded from the wrapper
+candidate, so a Persian label and its Latin value stay unwrapped. One of these
+inside a Latin token (`12:30`, `x::text`) or on a Latin-only line (`UPSERT:`)
+keeps the ordinary weight-0 edge rule. A dot never adds weight
+(`_normalize_dot_weights` removes it before the weight sum). The one-deletion
+test is in `STYLE`.
 
 ---
 

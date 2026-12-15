@@ -9,14 +9,14 @@
 #     "---" (any length) -> "-", "__" -> "_". A bare run has no ASCII anchor
 #     and is rejected ("--", "-----------"); "--a" is processed because the
 #     whole run is a single weight-0 edge before the anchor.
-# SEAM-TRANSPARENT (":" only, conditional): on a line that also has Persian,
-#     a colon touching a space or a Persian character is no weight and stays
-#     outside the isolation candidate. A Persian label and its Latin value
-#     therefore stay unwrapped ("label : 42 rows"), while a flag still gets
-#     its own wrapper ("option : -q (quiet)"). A colon inside a Latin token
-#     ("12:30", "http://example.com", "x::text") and a colon on a Latin-only
-#     line ("upsert:") keep the normal weight-0 edge behavior. English is used
-#     in these examples because code comments stay English. The set is
+# SEAM-TRANSPARENT (":", "→", "←"; conditional): on a line that also has
+#     Persian, one of these touching a space or a Persian character is no
+#     weight and stays outside the isolation candidate. A Persian label and
+#     its Latin value therefore stay unwrapped ("label : 42 rows"; an arrow
+#     between Persian and code behaves the same), while a flag still gets its
+#     own wrapper ("option : -q (quiet)"). One of these inside a Latin token
+#     ("12:30", "http://example.com", "x::text") or on a Latin-only line
+#     ("upsert:") keeps the normal weight-0 edge behavior. The set is
 #     SEAM_TRANSPARENT_CHARS in WEIGHT_TABLE.
 # WEIGHT 1 (strong anchor): ASCII letters [A-Za-z] and digits [0-9].
 # WEIGHT 0.5 (half): a pair containing an empty inner pair, e.g. "(A ())",
@@ -39,11 +39,12 @@
 # are never scored, and a BDI wrap must never split an opening/closing pair.
 # MARKERS (excluded from weight scoring, kept intact): "**", "__", "~~",
 #     backtick pairs, "[...](...)" links, "@@...@@", "!!...!!" (custom
-#     highlight), "^^...^^" (custom highlight), and HTML open/close tags.
+#     highlight), "^^...^^" (custom highlight), "**...**" (bold), and HTML
+#     open/close tags.
 # Wrapping rule: keep both markers outside the wrap, or keep both inside it;
 #     never place a wrap between a marker and its mate.
-# Current status: @@, links, bold, code, BDI, HTML and table pipes are hard
-#     boundary tokens (never wrapped at all). Custom !! and ^^ are paired
+# Current status: @@, links, code, BDI, HTML and table pipes are hard
+#     boundary tokens (never wrapped at all). Custom !!, ^^ and ** are paired
 #     tokens: only their inner text is scored, and the raw wrap spans the
 #     whole pair, so both markers stay inside the BDI and are never split.
 # === PAIRED_MARKUP_V1:END ===
@@ -95,14 +96,14 @@ PERSIAN_TRAILING_PUNCT = ",.;:!?\u060c\u061b"
 # Seam-transparent neutrals: no weight, no run break, and kept outside the BDI
 # candidate when the line has Persian and the character touches a space or a
 # Persian character. See the header block and _transparent_seam_positions.
-SEAM_TRANSPARENT_CHARS = frozenset(":")
+SEAM_TRANSPARENT_CHARS = frozenset(":→←")
 # Equal-count runs of these characters at both edges are transparent for the
 # weight decision (like paired quotes). A one-sided run stays a weight-0 edge.
 PAIRED_EDGE_CHARS = ("_", '"', "'")
 EMPTY_PAIR_TOKENS = ("()", "[]", "{}")
 HALF_WEIGHT_INNER_TOKENS = ("()", "[]", "{}")
 PAIRED_MARKUP_MARKERS = ("@@", "**", "~~", "!!", "^^")
-CUSTOM_PAIRED_MARKERS = ("!!", "^^")
+CUSTOM_PAIRED_MARKERS = ("!!", "^^", "**")
 TOKEN_BREAK_MARKERS = ("@@", "**", "![", "!!", "^^")
 MALFORMED_MARKUP_PREFIXES = ("</", "![")
 # Markdown-meaningful start-of-line markers. Edit these tuples to add/remove
@@ -1050,14 +1051,6 @@ def _tokenize_rtl_fragment(
             index = link_end
             continue
 
-        bold_end = _find_bold_end(fragment, index)
-        if bold_end is not None:
-            tokens.append(
-                _Token("bold", fragment[index:bold_end], index, bold_end, "", 0, True)
-            )
-            index = bold_end
-            continue
-
         paired_marker = fragment[index : index + 2]
         if paired_marker in CUSTOM_PAIRED_MARKERS:
             close = fragment.find(paired_marker, index + 2)
@@ -1084,7 +1077,7 @@ def _tokenize_rtl_fragment(
             index += 1
             continue
 
-        if char == "*" and bold_end is None:
+        if char == "*":
             tokens.append(_Token("text", char, index, index + 1, char, 0, False))
             index += 1
             continue

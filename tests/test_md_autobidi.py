@@ -215,6 +215,11 @@ def test_persian_owned_paren_is_not_wrapped() -> None:
             "[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)",
         ),
         ("**composition** یعنی رابطه", "**composition** یعنی رابطه"),
+        ("**iterable**", "**iterable**"),
+        ("**iterable** متن", "**iterable** متن"),
+        ("**متن**", "**متن**"),
+        ("**a** **b**", "**a** **b**"),
+        ("**iterable** → `__iter__`", "<bdi> **iterable** → `__iter__` </bdi>"),
         ("> `super()` یعنی کلاس بعدی", "> <bdi> `super()` </bdi> یعنی کلاس بعدی"),
         ("1. فقط یک عملیات", "1. فقط یک عملیات"),
     ],
@@ -321,6 +326,16 @@ def test_table_cells_do_not_cross_boundaries() -> None:
     expected = (
         '<div dir="rtl">\n'
         "| <bdi> `GETDATE()` </bdi> | <bdi> `now()` </bdi> | متن |\n"
+        "</div>\n"
+    )
+    assert forward(source) == expected
+
+
+def test_bold_pair_in_table_cell_wraps_whole_pair() -> None:
+    source = '<div dir="rtl">\n| **iterable** → `__iter__` | متن |\n</div>\n'
+    expected = (
+        '<div dir="rtl">\n'
+        "| <bdi> **iterable** → `__iter__` </bdi> | متن |\n"
         "</div>\n"
     )
     assert forward(source) == expected
@@ -698,10 +713,18 @@ def test_persian_parenthesis_does_not_own_inner_code() -> None:
 def test_persian_parenthesis_after_code_stays_outside() -> None:
     source = "عمدتا داده است → `@dataclass` (اگر نباید عوض شود، `frozen=True`)."
     expected = (
-        "عمدتا داده است <bdi> → `@dataclass` </bdi> "
+        "عمدتا داده است → <bdi> `@dataclass` </bdi> "
         "(اگر نباید عوض شود، `frozen=True`)."
     )
     assert converted_line(source) == expected
+
+
+def test_arrow_between_persian_and_code_stays_outside() -> None:
+    assert converted_line("متن → `now()`") == "متن → <bdi> `now()` </bdi>"
+
+
+def test_dunder_before_left_arrow_and_persian_stays_unwrapped() -> None:
+    assert converted_line("- `__repr__` ← برای") == "- `__repr__` ← برای"
 
 
 def test_standalone_persian_parenthesis_keeps_code_isolated() -> None:
