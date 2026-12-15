@@ -599,11 +599,11 @@ def test_persian_word_ends_at_first_normal_space(source: str, expected: str) -> 
 
 
 NORMAL_SPACE_CASES = [
-    ("متن + A", "متن <bdi> + A </bdi>"),
-    ("متن  + A", "متن  <bdi> + A </bdi>"),
-    ("محتوا : EX", "محتوا <bdi> : EX </bdi>"),
-    ("محتوا - EX", "محتوا <bdi> - EX </bdi>"),
-    ("محتوا :  EX", "محتوا <bdi> :  EX </bdi>"),
+    ("شمارنده + 1", "شمارنده <bdi> + 1 </bdi>"),
+    ("شمارنده  + 1", "شمارنده  <bdi> + 1 </bdi>"),
+    ("خروجی : 42 rows", "خروجی : 42 rows"),
+    ("دستور -q", "دستور <bdi> -q </bdi>"),
+    ("خروجی :  42 rows", "خروجی :  42 rows"),
 ]
 
 
@@ -613,36 +613,27 @@ def test_normal_space_still_separates(source: str, expected: str) -> None:
 
 
 # A neutral is Persian-owned when no U+0020 separates it from a Persian word;
-# the space symbol and its entity do not separate. The ownership split already
-# keeps such a neutral outside the wrapper, and the wrapper itself appears only
-# when the Latin part needs isolation by its own rules - a plain phrase such as
-# "collected 2 items" has no edge neutral, so it is never wrapped.
+# the space symbol and its entity do not separate. A colon that touches a space
+# or a Persian character on such a line is transparent: outside the candidate,
+# never the reason for a wrapper. A wrapper appears only when the Latin part
+# needs isolation by its own rules - "UPSERT : DO NOTHING" has no edge neutral,
+# so it is never wrapped, but "-q (quiet)" has a leading dash and is wrapped.
 GLUED_TAIL_CASES = [
+    # transparent colon with the space symbol: label, value, and a Python name
+    ("تعداد ردیف :" + SPACE_SYMBOL + "42 rows", "تعداد ردیف :&nbsp;42 rows"),
+    ("کلید :" + SPACE_SYMBOL + "__name__", "کلید :<bdi> &nbsp;__name__ </bdi>"),
+    ("UPSERT:" + SPACE_SYMBOL + "DO NOTHING", "UPSERT:&nbsp;DO NOTHING"),
+    # the dash, not the colon, is the reason for the wrapper
     (
-        "collected 2 items :" + SPACE_SYMBOL + "فقط",
-        "collected 2 items :&nbsp;فقط",
+        "دستور -q (quiet) :" + SPACE_SYMBOL + "فقط",
+        "دستور <bdi> -q (quiet) </bdi> :&nbsp;فقط",
     ),
-    ("collected 2 items :&nbsp;فقط", "collected 2 items :&nbsp;فقط"),
-    (
-        "items :" + SPACE_SYMBOL + "___فقط",
-        "items :&nbsp;___فقط",
-    ),
-    # the colon is glued to the Latin word here, so the phrase must stay whole
-    ("collected 2 items:" + SPACE_SYMBOL + "فقط", "collected 2 items:&nbsp;فقط"),
-    # the dash at the edge is why this one is wrapped, not the glued colon
-    (
-        "-q (quiet) :" + SPACE_SYMBOL + "فقط",
-        "<bdi> -q (quiet) </bdi> :&nbsp;فقط",
-    ),
-    # a normal space ends the glue, so the neutral stays inside the wrapper
-    ("-q (quiet) : فقط", "<bdi> -q (quiet) : </bdi> فقط"),
-    ("collected 2 items : فقط", "<bdi> collected 2 items : </bdi> فقط"),
-    ("collected 2 items: فقط", "<bdi> collected 2 items: </bdi> فقط"),
-    (
-        "collected 2 items : " + SPACE_SYMBOL + "فقط",
-        "<bdi> collected 2 items : </bdi> &nbsp;فقط",
-    ),
-    # unchanged neighbours: the next character is Latin, or Persian is on the left
+    ("دستور -q (quiet) : فقط", "دستور <bdi> -q (quiet) </bdi> : فقط"),
+    # both spellings of a SQL keyword stay unwrapped inside a Persian sentence
+    ("دستور UPSERT: را بزن", "دستور UPSERT: را بزن"),
+    ("دستور UPSERT : را بزن", "دستور UPSERT : را بزن"),
+    # unchanged neighbours: a path needs its own wrapper, a symbol before the
+    # colon belongs to the Persian side
     ("مسیر /etc/hosts", "مسیر <bdi> /etc/hosts </bdi>"),
     ("خروجی" + SPACE_SYMBOL + ": 42 rows", "خروجی&nbsp;: 42 rows"),
 ]
@@ -653,6 +644,14 @@ def test_neutral_glued_to_persian_leaves_the_wrapper(
     source: str, expected: str
 ) -> None:
     assert converted_line(source) == expected
+
+
+def test_table_cell_colon_still_wraps() -> None:
+    # each cell is processed on its own, so a Persian word in another cell
+    # never makes the colon transparent here
+    assert converted_line("| UPSERT : | UPSERT: |") == (
+        "| <bdi> UPSERT : </bdi> | <bdi> UPSERT: </bdi> |"
+    )
 
 
 def test_no_persian_still_uses_old_rules() -> None:

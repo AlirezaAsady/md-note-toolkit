@@ -9,6 +9,15 @@
 #     "---" (any length) -> "-", "__" -> "_". A bare run has no ASCII anchor
 #     and is rejected ("--", "-----------"); "--a" is processed because the
 #     whole run is a single weight-0 edge before the anchor.
+# SEAM-TRANSPARENT (":" only, conditional): on a line that also has Persian,
+#     a colon touching a space or a Persian character is no weight and stays
+#     outside the isolation candidate. A Persian label and its Latin value
+#     therefore stay unwrapped ("label : 42 rows"), while a flag still gets
+#     its own wrapper ("option : -q (quiet)"). A colon inside a Latin token
+#     ("12:30", "http://example.com", "x::text") and a colon on a Latin-only
+#     line ("upsert:") keep the normal weight-0 edge behavior. English is used
+#     in these examples because code comments stay English. The set is
+#     SEAM_TRANSPARENT_CHARS in WEIGHT_TABLE.
 # WEIGHT 1 (strong anchor): ASCII letters [A-Za-z] and digits [0-9].
 # WEIGHT 0.5 (half): a pair containing an empty inner pair, e.g. "(A ())",
 #     resolved by _leading_half_pair / _trailing_weightless_structure.
@@ -83,6 +92,10 @@ _SPACE_SYMBOL_SENTINEL = "\ue000"
 # Punctuation that follows a Persian-owned closing bracket and belongs to the
 # same Persian phrase.
 PERSIAN_TRAILING_PUNCT = ",.;:!?\u060c\u061b"
+# Seam-transparent neutrals: no weight, no run break, and kept outside the BDI
+# candidate when the line has Persian and the character touches a space or a
+# Persian character. See the header block and _transparent_seam_positions.
+SEAM_TRANSPARENT_CHARS = frozenset(":")
 # Equal-count runs of these characters at both edges are transparent for the
 # weight decision (like paired quotes). A one-sided run stays a weight-0 edge.
 PAIRED_EDGE_CHARS = ("_", '"', "'")
@@ -587,11 +600,7 @@ def _strip_paired_edge_runs(value: str) -> str:
             while trailing < len(value) and value[-1 - trailing] == char:
                 trailing += 1
 
-            if (
-                leading
-                and leading == trailing
-                and leading + trailing < len(value)
-            ):
+            if leading and leading == trailing and leading + trailing < len(value):
                 value = value[leading : len(value) - trailing]
                 changed = True
 
@@ -782,9 +791,7 @@ def _protect_literal_islands(text: str) -> tuple[str, list[str]]:
     for index, (start, end) in enumerate(spans):
         parts.append(text[position:start])
         originals.append(text[start:end])
-        parts.append(
-            f"{_LITERAL_PLACEHOLDER_OPEN}{index}{_LITERAL_PLACEHOLDER_CLOSE}"
-        )
+        parts.append(f"{_LITERAL_PLACEHOLDER_OPEN}{index}{_LITERAL_PLACEHOLDER_CLOSE}")
         position = end
 
     parts.append(text[position:])
@@ -794,9 +801,7 @@ def _protect_literal_islands(text: str) -> tuple[str, list[str]]:
 def _restore_literal_islands(text: str, originals: list[str]) -> str:
     """Put the literal islands back after the wrappers are handled."""
     for index, original in enumerate(originals):
-        placeholder = (
-            f"{_LITERAL_PLACEHOLDER_OPEN}{index}{_LITERAL_PLACEHOLDER_CLOSE}"
-        )
+        placeholder = f"{_LITERAL_PLACEHOLDER_OPEN}{index}{_LITERAL_PLACEHOLDER_CLOSE}"
         text = text.replace(placeholder, original)
 
     return text
@@ -1381,6 +1386,22 @@ def _position_in_ranges(position: int, ranges: list[tuple[int, int]]) -> bool:
     return any(start <= position < end for start, end in ranges)
 
 
+def _transparent_seam_positions(text: str) -> list[int]:
+    """Positions of seam-transparent neutrals on a line containing Persian."""
+    if not SEAM_TRANSPARENT_CHARS or not _is_persian_present(text):
+        return []
+
+    positions: list[int] = []
+    for index, char in enumerate(text):
+        if char not in SEAM_TRANSPARENT_CHARS:
+            continue
+        before = text[index - 1] if index else " "
+        after = text[index + 1] if index + 1 < len(text) else " "
+        if before == " " or after == " " or _is_persian(before) or _is_persian(after):
+            positions.append(index)
+    return positions
+
+
 def _owned_raw_spans(text: str) -> list[tuple[int, int]]:
     """Raw runs that belong to a Persian word or to the escape entity."""
     runs, pairs = _ownership_runs(text)
@@ -1406,6 +1427,9 @@ def _owned_raw_spans(text: str) -> list[tuple[int, int]]:
             end += 1
         if end > close_index + 1:
             spans.append((close_index + 1, end))
+
+    for index in _transparent_seam_positions(text):
+        spans.append((index, index + 1))
 
     return spans
 

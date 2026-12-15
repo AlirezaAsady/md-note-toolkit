@@ -208,66 +208,35 @@ wrapper, for example a table whose layout you want to leave alone:
 
 ### 2.7 Space symbol
 
-| Marker | Becomes  | Intended meaning                                                         |
-| ------ | -------- | ------------------------------------------------------------------------ |
-| `␣`    | `&nbsp;` | a gap that survives rendering, or a gap that does not end a Persian word |
+| Marker | Becomes  | Intended meaning                              |
+| ------ | -------- | --------------------------------------------- |
+| `␣`    | `&nbsp;` | a gap that survives rendering or ends no word |
 
-- The character is U+2423 (OPEN BOX), written literally. One symbol is one
-  `&nbsp;`.
-- The color stage replaces it in the text between HTML tags only: a symbol
-  inside a tag attribute is left alone, and one inside `^^...^^` or `!!...!!`
-  ends up inside the generated span like the rest of the marked text.
-- **Not a word boundary.** The BDI stage splits words at U+0020 only, so
-  everything glued to a Persian word, including a run that contains the symbol
-  (or the `&nbsp;` it became, since the color stage runs first), counts as
-  Persian and is not isolated. `خروجی␣:` is one run owned by the
-  Persian side. A normal space is a boundary, so what follows is decided on its
-  own: in `خروجی : 42 rows` the word ends at the space, `: 42 rows` needs
-  isolation as one unit, and the colon lands on the wrong side.
-- **Scope is the seam.** Both facts above matter only when a Latin run follows
-  the Persian word. With Persian on both sides (`من : سلام`) the run is Persian
-  either way, nothing is isolated, and the normal space is the correct input;
-  the symbol there changes nothing except making the gap non-breaking.
-- The glue is not limited to a list of allowed characters: a Latin letter, a tag,
-  an entity and a bracket all count. What the tool does keep is the Persian
-  character range (`ARABIC_RE`) that decides whether a run is owned at all.
-- Never processed: fenced code, inline code, heading lines (2.4). In a fence or
-  an inline span the raw character reaches the render.
-- Not skipped: math and link targets. The color stage converts the symbol there
-  too, so the entity ends up inside the formula or the URL.
-- Escape: `&#x2423;` prints the symbol itself and is never converted.
-- Round trip: `reverse` turns `&nbsp;` back into `␣`, so a hand-written
-  `&nbsp;` returns as the symbol.
-- Switches: `SPACE_SYMBOL_ENABLED`, `SPACE_SYMBOL` and `SPACE_SYMBOL_HTML` in
-  `md_color_gui.py`; `SPACE_SYMBOL_CHAR`, `SPACE_SYMBOL_REPLACEMENT` and
-  `GLUED_TO_PERSIAN_TOKENS` in the `WEIGHT_TABLE` block of `md_autobidi.py`.
+- One symbol is one entity. The color stage converts it outside tags; code
+  fences, inline code and heading lines are masked, math and link targets are
+  not, so the entity can land inside either.
+- It is not a word boundary: the BDI stage splits at U+0020 only, so text glued
+  to a word stays with it.
+- Escape: `&#x2423;` prints the symbol. `reverse` turns the entity back.
+- The tool keeps this feature for compatibility, but this style no longer uses
+  it: `STYLE` has no `SPACE_SYMBOL` variable and the writer uses normal spaces.
+  Switches live in `md_color_gui.py` and in the `WEIGHT_TABLE` block of
+  `md_autobidi.py`.
 
 ### 2.8 Neutral at a Persian-Latin seam
 
-A neutral character (`:`, `-`, `(`, `)`, `=`, `/`, quotes) at a Persian-Latin
-seam has an owner, and the writer decides it before the tool runs. The tool has
-no rule for whose character it is; the one-deletion test and both placements of
-`␣` are in `STYLE` ("Where a Persian word ends"). This section records only the
-contract the tool implements.
+Runs split at U+0020 only, and a character with no normal space between it and
+a word stays in that run. Ownership is not isolation: a wrapper appears only
+when the Latin run has an edge neutral of its own. A paired closing bracket
+around a Latin unit that starts with a Latin letter or digit is not an edge
+neutral; an empty pair or an unmatched closer is.
 
-- Runs split at U+0020 only (2.7). A character with no normal space between it
-  and a Persian word belongs to that word, so it never becomes a separate
-  Latin run. `␣` and `&nbsp;` do not end the word.
-- Ownership is not isolation. A separator glued to the Persian side leaves the
-  Latin run, but a `<bdi>` appears only when that Latin run has an edge neutral
-  of its own: `collected 2 items :␣تعداد` gets no wrapper,
-  `-q (quiet) :␣فقط` does.
-- A paired closing bracket around Latin inside a unit that starts with a Latin
-  letter or digit is safe and gets no wrapper (`V3 -q (quiet)`). An empty pair
-  or an unmatched closer is an edge neutral and does (`V3 -q ()`,
-  `ISNULL a, b)`).
-- With Persian on both sides of the gap (`من : سلام`) there is no seam: the
-  normal space is correct and `␣` only makes the gap non-breaking.
-- A tag written inside inline code or an HTML comment is literal text. Those
-  islands are masked before the scan, so the tag is never read as markup and
-  never wrapped a second time.
-- Switches: `WEIGHT_TABLE`, `GLUED_TO_PERSIAN_TOKENS` and `ARABIC_RE` in
-  `md_autobidi.py`.
+On a line containing Persian, a colon next to a normal space or a Persian
+character is transparent: it is excluded from the wrapper candidate, so a
+Persian label and its Latin value stay unwrapped. A colon inside a Latin token
+(`12:30`, `x::text`) or on a Latin-only line (`UPSERT:`) keeps the ordinary
+weight-0 edge rule. A dot never adds weight (`_normalize_dot_weights` removes
+it before the weight sum). The one-deletion test is in `STYLE`.
 
 ---
 

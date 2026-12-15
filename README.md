@@ -202,14 +202,11 @@ case, inside a right-to-left block, `-` falls to the right and the unit `-v`
 splits apart. On the same line, `:` is a separator that must stay with the
 Persian and must not land after the Latin unit.
 
-<img src="examples/img/autobidi-seam.webp" width="620" alt="Three cases - normal, correct, and correct with the glue mark - rendered by a processor that applies bdi">
+<img src="examples/img/autobidi-seam-cases.webp" width="620" alt="Persian-Latin seam cases: a token that is part of the expression gets a wrapper, a separator colon stays with Persian, and a colon on a Latin line gets a wrapper">
 
-Under the rule, only a normal space (U+0020) ends a Persian word; any other
-character written directly against it belongs to the Persian side. If that
-character also needs a visible gap while still counting as Persian, glue it to
-Persian with the `␣` marker. The marker itself is part of the rule: the color
-stage turns it into `&nbsp;`, and because that is not a normal space it does not
-end the Persian word, so the colon stays with it.
+Colon and dot do not count in the weight sum. A separator colon (`نتیجه : A`)
+stays with the Persian word and gets no bdi wrapper; a colon in a table cell
+(`UPSERT:`) gets one.
 
 </details>
 
