@@ -1,23 +1,27 @@
 # === WEIGHT_MODEL_V1:START ===
 # BDI edge weights: three weights are used - 0, 0.5 and 1.
 # NO WEIGHT (treated as space, dropped before scoring, never counted):
-#     " ", a single "." , and quote marks "'" / '"' when paired.
+#     " ", a single "." , quote marks "'" / '"' when paired. On a fragment
+#     containing Persian, the chars in SEAM_TRANSPARENT_CHARS (":" , "→",
+#     "←") join this group: they are replaced by a space before scoring and
+#     never break a run.
 # WEIGHT 0 (counted as an edge, adds no strength): "()", "[]", "{}" and the
 #     symbols in EDGE_NEUTRALS:
-#     _ , ; : + - * / \ = < > ! ? % ~ ^ & # @ $ …
+#     _ , ; : + - * / \ = < > ! ? % ~ ^ & # @ $ … → ←
+#     Outside a Persian fragment, ":" and the arrows keep this weight-0 edge
+#     behavior (for example "ali:" in a table cell).
 #     A run of the same symbol counts as ONE mark: "::" -> ":", "--" and
 #     "---" (any length) -> "-", "__" -> "_". A bare run has no ASCII anchor
 #     and is rejected ("--", "-----------"); "--a" is processed because the
 #     whole run is a single weight-0 edge before the anchor.
-# SEAM-TRANSPARENT (":", "→", "←"; conditional): on a line that also has
-#     Persian, one of these touching a space or a Persian character is no
-#     weight and stays outside the isolation candidate. A Persian label and
-#     its Latin value therefore stay unwrapped ("label : 42 rows"; an arrow
-#     between Persian and code behaves the same), while a flag still gets its
-#     own wrapper ("option : -q (quiet)"). One of these inside a Latin token
-#     ("12:30", "http://example.com", "x::text") or on a Latin-only line
-#     ("upsert:") keeps the normal weight-0 edge behavior. The set is
-#     SEAM_TRANSPARENT_CHARS in WEIGHT_TABLE.
+# SEAM-TRANSPARENT (":", "→", "←"; only on fragments containing Persian):
+#     these chars live only in SEAM_TRANSPARENT_CHARS. On a Persian fragment
+#     they are replaced by a space before scoring, except inside an inline
+#     code token, where they keep the ordinary weight-0 edge behavior (a
+#     code span is scored like its own table cell). They never split a run.
+#     On a Latin-only fragment they are ordinary weight-0 edges ("ali:" in a
+#     table cell wraps, "ali: say" does not). The decision is per character
+#     by token kind, not per candidate.
 # WEIGHT 1 (strong anchor): ASCII letters [A-Za-z] and digits [0-9].
 # WEIGHT 0.5 (half): a pair containing an empty inner pair, e.g. "(A ())",
 #     resolved by _leading_half_pair / _trailing_weightless_structure.
@@ -71,7 +75,7 @@ LOGGER = logging.getLogger(__name__)
 # === WEIGHT_TABLE:START ===
 # Edit these values to add or remove members. Decision helpers read from here.
 NO_WEIGHT_CHARS = frozenset(" \t.'\"")
-WEIGHT_ZERO_CHARS = frozenset("_,;:+-*/\\=<>!?%~^&#@$\u2026")
+WEIGHT_ZERO_CHARS = frozenset("_,;:+-*/\\=<>!?%~^&#@$\u2026→←")
 # A repeated run of any of these counts as one mark. Brackets are excluded on
 # purpose: they can nest and are resolved by the pair helpers instead.
 RUN_COLLAPSIBLE_CHARS = WEIGHT_ZERO_CHARS
@@ -93,9 +97,8 @@ _SPACE_SYMBOL_SENTINEL = "\ue000"
 # Punctuation that follows a Persian-owned closing bracket and belongs to the
 # same Persian phrase.
 PERSIAN_TRAILING_PUNCT = ",.;:!?\u060c\u061b"
-# Seam-transparent neutrals: no weight, no run break, and kept outside the BDI
-# candidate when the line has Persian and the character touches a space or a
-# Persian character. See the header block and _transparent_seam_positions.
+# Seam-transparent neutrals: no weight, no run break, no ownership span.
+# They are replaced by a space before scoring; see the header block.
 SEAM_TRANSPARENT_CHARS = frozenset(":→←")
 # Equal-count runs of these characters at both edges are transparent for the
 # weight decision (like paired quotes). A one-sided run stays a weight-0 edge.
@@ -127,7 +130,12 @@ MARKDOWN_PREFIX_RE = re.compile(
 MARKDOWN_QUOTE_CALLOUT_RE = re.compile(
     rf"^[ \t]*(?:{_QUOTE_ALT}[ \t]*)+(?:(?:{_CALLOUT_ALT})[^\]]*\])?"
 )
-WRAP_LEFT_TRIM_CHARS = " \t."
+# Dots and seam-neutral chars at the left edge stay outside the wrapper.
+WRAP_LEFT_TRIM_CHARS = " \t.:→←"
+# On a Persian fragment the same chars are also trimmed from the right edge.
+# On a Latin-only fragment the old whitespace-only trim keeps "upsert:"
+# wrapped with its weight-zero colon inside.
+WRAP_RIGHT_TRIM_PERSIAN_CHARS = " \t" + "".join(sorted(SEAM_TRANSPARENT_CHARS))
 DECISION_PASS_RULES = (
     "weight 1 passes alone",
     "weight 1 at start plus half at end passes",
@@ -486,6 +494,26 @@ def _looks_like_select_top_ellipsis(value: str) -> bool:
     )
 
 
+def _normalize_no_weight_chars(value: str) -> str:
+    """Replace seam-transparent neutrals with spaces before scoring."""
+    if not SEAM_TRANSPARENT_CHARS:
+        return value
+
+    output: list[str] = []
+    index = 0
+    while index < len(value):
+        if value[index] in SEAM_TRANSPARENT_CHARS:
+            end = index + 1
+            while end < len(value) and value[end] in SEAM_TRANSPARENT_CHARS:
+                end += 1
+            output.append(" ")
+            index = end
+        else:
+            output.append(value[index])
+            index += 1
+    return "".join(output)
+
+
 def _normalize_dot_weights(value: str) -> str:
     output: list[str] = []
     index = 0
@@ -608,7 +636,9 @@ def _strip_paired_edge_runs(value: str) -> str:
     return value
 
 
-def _run_needs_isolation(run: str) -> bool:
+def _run_needs_isolation(
+    run: str, *, strip_paired: bool = True, seam_neutral: bool = False
+) -> bool:
     value = run.strip()
 
     if not value:
@@ -630,8 +660,11 @@ def _run_needs_isolation(run: str) -> bool:
     if value.startswith(MALFORMED_MARKUP_PREFIXES):
         return False
 
+    if seam_neutral:
+        value = _normalize_no_weight_chars(value)
     value = _collapse_weighted_pairs(_normalize_dot_weights(value)).strip()
-    value = _strip_paired_edge_runs(value).strip()
+    if strip_paired:
+        value = _strip_paired_edge_runs(value).strip()
     if not value:
         return False
 
@@ -685,7 +718,7 @@ def needs_bdi(text: str) -> bool:
             if marker not in inner:
                 value = inner
 
-    return _run_needs_isolation(value)
+    return _run_needs_isolation(value, seam_neutral=_is_persian_present(value))
 
 
 def wrap_bdi(content: str) -> str:
@@ -1379,22 +1412,6 @@ def _position_in_ranges(position: int, ranges: list[tuple[int, int]]) -> bool:
     return any(start <= position < end for start, end in ranges)
 
 
-def _transparent_seam_positions(text: str) -> list[int]:
-    """Positions of seam-transparent neutrals on a line containing Persian."""
-    if not SEAM_TRANSPARENT_CHARS or not _is_persian_present(text):
-        return []
-
-    positions: list[int] = []
-    for index, char in enumerate(text):
-        if char not in SEAM_TRANSPARENT_CHARS:
-            continue
-        before = text[index - 1] if index else " "
-        after = text[index + 1] if index + 1 < len(text) else " "
-        if before == " " or after == " " or _is_persian(before) or _is_persian(after):
-            positions.append(index)
-    return positions
-
-
 def _owned_raw_spans(text: str) -> list[tuple[int, int]]:
     """Raw runs that belong to a Persian word or to the escape entity."""
     runs, pairs = _ownership_runs(text)
@@ -1420,9 +1437,6 @@ def _owned_raw_spans(text: str) -> list[tuple[int, int]]:
             end += 1
         if end > close_index + 1:
             spans.append((close_index + 1, end))
-
-    for index in _transparent_seam_positions(text):
-        spans.append((index, index + 1))
 
     return spans
 
@@ -1525,7 +1539,11 @@ def _merge_spans(
 
 
 def _apply_wraps(
-    fragment: str, spans: list[tuple[int, int, bool]], stats: AutoBidiStats
+    fragment: str,
+    spans: list[tuple[int, int, bool]],
+    stats: AutoBidiStats,
+    *,
+    right_trim_chars: str = " \t",
 ) -> str:
     if not spans:
         return fragment
@@ -1540,7 +1558,7 @@ def _apply_wraps(
 
         raw = fragment[start:end]
         left_len = 0 if paired else len(raw) - len(raw.lstrip(WRAP_LEFT_TRIM_CHARS))
-        right_len = len(raw) - len(raw.rstrip())
+        right_len = len(raw) - len(raw.rstrip(right_trim_chars))
 
         left = raw[:left_len]
         core_end = len(raw) - right_len if right_len else len(raw)
@@ -1621,7 +1639,16 @@ def _process_tokens(tokens: list[_Token], fragment: str, stats: AutoBidiStats) -
                 end,
                 owned_spans,
             ):
-                value = "".join(ch.char for ch in chars[sub_start:sub_end])
+                persian = _is_persian_present(fragment)
+                score_parts: list[str] = []
+                for index in range(sub_start, sub_end):
+                    achar = chars[index]
+                    char = achar.char
+                    if persian and char in SEAM_TRANSPARENT_CHARS:
+                        if group[achar.token_index].kind != "code":
+                            char = " "
+                    score_parts.append(char)
+                value = "".join(score_parts)
 
                 if not _has_ascii_alnum(value):
                     continue
@@ -1629,7 +1656,16 @@ def _process_tokens(tokens: list[_Token], fragment: str, stats: AutoBidiStats) -
                 if _is_persian_present(value):
                     continue
 
-                if _run_needs_isolation(value):
+                wrapper_tokens = {
+                    chars[index].token_index
+                    for index in range(sub_start, sub_end)
+                    if group[chars[index].token_index].kind in ("code", "paired")
+                }
+                if _run_needs_isolation(
+                    value,
+                    strip_paired=len(wrapper_tokens) <= 1,
+                    seam_neutral=False,
+                ):
                     raw_start, raw_end, paired = _expand_raw_span_for_code(
                         group, chars, sub_start, sub_end
                     )
@@ -1644,7 +1680,12 @@ def _process_tokens(tokens: list[_Token], fragment: str, stats: AutoBidiStats) -
         group.append(token)
 
     flush_group()
-    wrapped = _apply_wraps(working_fragment, spans, stats)
+    right_trim = (
+        WRAP_RIGHT_TRIM_PERSIAN_CHARS
+        if _is_persian_present(fragment)
+        else " \t"
+    )
+    wrapped = _apply_wraps(working_fragment, spans, stats, right_trim_chars=right_trim)
     return wrapped.replace(_SPACE_SYMBOL_SENTINEL, SPACE_SYMBOL_REPLACEMENT)
 
 

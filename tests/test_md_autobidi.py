@@ -145,7 +145,7 @@ def test_wrap_bdi_keeps_padding_outside() -> None:
 def test_custom_paired_markers_are_kept_intact() -> None:
     assert converted_line("!!upsert:!!") == "<bdi> !!upsert:!! </bdi>"
     assert converted_line("^^= true^^") == "<bdi> ^^= true^^ </bdi>"
-    assert converted_line("متن !!upsert:!! متن") == "متن <bdi> !!upsert:!! </bdi> متن"
+    assert converted_line("متن !!upsert:!! متن") == "متن !!upsert:!! متن"
     assert converted_line("!!plain!!") == "!!plain!!"
 
 
@@ -216,6 +216,12 @@ def test_persian_owned_paren_is_not_wrapped() -> None:
         ),
         ("**composition** یعنی رابطه", "**composition** یعنی رابطه"),
         ("**iterable**", "**iterable**"),
+        ("**با Enum:**", "**با Enum:**"),
+        ("**با Enum-**", "<bdi> **با Enum-** </bdi>"),
+        ("خروجی -q :", "خروجی <bdi> -q </bdi> :"),
+        ("متن `now()` ←", "متن <bdi> `now()` </bdi> ←"),
+        ("متن `if playlist:` متن", "متن <bdi> `if playlist:` </bdi> متن"),
+        ("متن `if playlist:` : است", "متن <bdi> `if playlist:` </bdi> : است"),
         ("**iterable** متن", "**iterable** متن"),
         ("**متن**", "**متن**"),
         ("**a** **b**", "**a** **b**"),
@@ -662,8 +668,7 @@ def test_neutral_glued_to_persian_leaves_the_wrapper(
 
 
 def test_table_cell_colon_still_wraps() -> None:
-    # each cell is processed on its own, so a Persian word in another cell
-    # never makes the colon transparent here
+    # no Persian in either cell, so the colon keeps its weight-zero edge
     assert converted_line("| UPSERT : | UPSERT: |") == (
         "| <bdi> UPSERT : </bdi> | <bdi> UPSERT: </bdi> |"
     )
@@ -719,12 +724,31 @@ def test_persian_parenthesis_after_code_stays_outside() -> None:
     assert converted_line(source) == expected
 
 
-def test_arrow_between_persian_and_code_stays_outside() -> None:
+def test_arrow_stays_outside_wrapper() -> None:
     assert converted_line("متن → `now()`") == "متن → <bdi> `now()` </bdi>"
+
+
+def test_seam_colon_stays_outside_wrapper() -> None:
+    assert converted_line("نکته غیرمنتظره : `super()` داخل `Left`") == (
+        "نکته غیرمنتظره : <bdi> `super()` </bdi> داخل `Left`"
+    )
 
 
 def test_dunder_before_left_arrow_and_persian_stays_unwrapped() -> None:
     assert converted_line("- `__repr__` ← برای") == "- `__repr__` ← برای"
+
+
+def test_dunder_units_with_arrows_still_wrap() -> None:
+    assert (
+        converted_line("- **iterable** ← `__iter__` دارد و یک iterator برمیگرداند.")
+        == "- <bdi> **iterable** ← `__iter__` </bdi> دارد و یک iterator برمیگرداند."
+    )
+    assert converted_line("`__call__` → object مثل تابع") == (
+        "<bdi> `__call__` → object </bdi> مثل تابع"
+    )
+    assert converted_line("`__enter__`, `__exit__` → پشتیبانی") == (
+        "<bdi> `__enter__`, `__exit__` </bdi> → پشتیبانی"
+    )
 
 
 def test_standalone_persian_parenthesis_keeps_code_isolated() -> None:
