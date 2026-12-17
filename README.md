@@ -254,6 +254,18 @@ editable. To recolor every note at once, edit [`md.css`](md.css) instead:
 
 ## Make it yours
 
+> [!IMPORTANT]
+> **The toolkit**, **the style rules** and **the grammar** are three separate things
+>
+> **The toolkit** lays out any **bilingual** (Persian-English) text correctly, even if
+> an AI wrote it with no style rules at all.
+>
+> **The rules** only govern note quality and how markers are used.
+> If you only want bilingual text laid out right, **you do not need the rules at all**.
+>
+> If you want markers but your own style, all you need is **your own style rules** and
+> `docs/SPEC.md` as **the grammar**.
+
 The scripts never read your style; [`docs/MY_STYLE.md`](docs/MY_STYLE.md) tells the AI.
 Its defaults: simple English (B2) explanations; Persian for questions, exercises, hard
 points and `¹` glosses; fixed section names; at most 2-3 colored markers per section.
