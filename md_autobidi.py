@@ -21,7 +21,10 @@
 #     code span is scored like its own table cell). They never split a run.
 #     On a Latin-only fragment they are ordinary weight-0 edges ("ali:" in a
 #     table cell wraps, "ali: say" does not). The decision is per character
-#     by token kind, not per candidate.
+#     by token kind, not per candidate. A dot follows the same split: it is
+#     scored as a weight-0 edge inside inline code or on a Latin-only fragment
+#     ("if playlist." / "self." wrap like "if playlist:" / "self:"), and is
+#     no weight on a fragment containing Persian outside code.
 # WEIGHT 1 (strong anchor): ASCII letters [A-Za-z] and digits [0-9].
 # WEIGHT 0.5 (half): a pair containing an empty inner pair, e.g. "(A ())",
 #     resolved by _leading_half_pair / _trailing_weightless_structure.
@@ -1644,6 +1647,10 @@ def _process_tokens(tokens: list[_Token], fragment: str, stats: AutoBidiStats) -
                 for index in range(sub_start, sub_end):
                     achar = chars[index]
                     char = achar.char
+                    if char == "." and (
+                        group[achar.token_index].kind == "code" or not persian
+                    ):
+                        char = ":"
                     if persian and char in SEAM_TRANSPARENT_CHARS:
                         if group[achar.token_index].kind != "code":
                             char = " "

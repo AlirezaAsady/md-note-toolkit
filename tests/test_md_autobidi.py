@@ -208,7 +208,7 @@ def test_persian_owned_paren_is_not_wrapped() -> None:
         ("now()", "<bdi> now() </bdi>"),
         ("`now()`", "<bdi> `now()` </bdi>"),
         ("ISNULL a, b)", "<bdi> ISNULL a, b) </bdi>"),
-        ("`Enum`.", "`Enum`."),
+        ("`Enum`.", "<bdi> `Enum`. </bdi>"),
         ("1. Inheritance", "1. Inheritance"),
         (
             "[1. Inheritance (ارث بری)](#1-inheritance-ارث-بری)",
@@ -222,6 +222,8 @@ def test_persian_owned_paren_is_not_wrapped() -> None:
         ("متن `now()` ←", "متن <bdi> `now()` </bdi> ←"),
         ("متن `if playlist:` متن", "متن <bdi> `if playlist:` </bdi> متن"),
         ("متن `if playlist:` : است", "متن <bdi> `if playlist:` </bdi> : است"),
+        ("متن `if playlist.` متن", "متن <bdi> `if playlist.` </bdi> متن"),
+        ("متن `self.` متن", "متن <bdi> `self.` </bdi> متن"),
         ("**iterable** متن", "**iterable** متن"),
         ("**متن**", "**متن**"),
         ("**a** **b**", "**a** **b**"),
@@ -671,6 +673,9 @@ def test_table_cell_colon_still_wraps() -> None:
     # no Persian in either cell, so the colon keeps its weight-zero edge
     assert converted_line("| UPSERT : | UPSERT: |") == (
         "| <bdi> UPSERT : </bdi> | <bdi> UPSERT: </bdi> |"
+    )
+    assert converted_line("| self. | upsert. |") == (
+        "| <bdi> self. </bdi> | <bdi> upsert. </bdi> |"
     )
 
 

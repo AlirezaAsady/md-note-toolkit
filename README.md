@@ -204,9 +204,11 @@ Persian and must not land after the Latin unit.
 
 <img src="examples/img/autobidi-seam-cases.webp" width="620" alt="Persian-Latin seam cases: a token that is part of the expression gets a wrapper, a separator colon stays with Persian, and a colon on a Latin line gets a wrapper">
 
-Colon and dot do not count in the weight sum. A separator colon (`نتیجه : A`)
-stays with the Persian word and gets no bdi wrapper; a colon in a table cell
-(`UPSERT:`) gets one.
+On a Persian line, the colon, the arrows (`←`, `→`) and a dot outside inline
+code carry no weight and get no bdi wrapper; a separator colon (`نتیجه : A`)
+stays with the Persian word. Inside inline code (`if playlist:`, `if playlist.`)
+and in a Latin-only table cell (`UPSERT:`, `self.`) the same mark is a
+weight-zero edge and gets a wrapper.
 
 </details>
 

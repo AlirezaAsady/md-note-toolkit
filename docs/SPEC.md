@@ -231,11 +231,14 @@ when the Latin run has an edge neutral of its own. A paired closing bracket
 around a Latin unit that starts with a Latin letter or digit is not an edge
 neutral; an empty pair or an unmatched closer is.
 
-On a fragment containing Persian, a colon or an arrow (`→`, `←`) is scored as a
-space, so it never starts or ends a BDI candidate. Inside an inline code span
-it keeps the weight-0 edge rule, as if the span were its own table cell; on a
-Latin-only fragment (`UPSERT:`) both keep that rule. A dot never adds weight
-(`_normalize_dot_weights`). The one-deletion test is in `STYLE`.
+On a fragment containing Persian, a colon, an arrow (`→`, `←`) or a dot is
+scored as a space outside inline code, so it never starts or ends a BDI
+candidate and a separator stays with the Persian side. Inside an inline code
+span each keeps the weight-0 edge rule, as if the span were its own table cell;
+on a Latin-only fragment the same rule applies (`UPSERT:`, `self.`). In Persian
+text outside code a single or double dot is dropped and three or more dots
+become an empty pair (`_normalize_dot_weights`). The one-deletion test is in
+`STYLE`.
 
 ---
 
